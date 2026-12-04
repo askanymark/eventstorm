@@ -68,3 +68,31 @@ func assignment(destination contracts.Position, expires time.Time) contracts.Com
 		Payload: contracts.AssignmentPayload{AssignmentID: uuid.NewString(), Destination: &destination},
 	}
 }
+
+func TestDeliveryVisitsPickupBeforeDestination(t *testing.T) {
+	now := time.Now()
+	pickup := contracts.Position{Latitude: -0.001}
+	destination := contracts.Position{Latitude: 0.001}
+	vehicle := New("vehicle-01", contracts.Position{}, 90, 1)
+	command := assignment(destination, now.Add(time.Minute))
+	command.Payload.Pickup = &pickup
+	if got := vehicle.Handle(command, now); got.Status != contracts.Accepted {
+		t.Fatalf("expected acceptance, got %s", got.Status)
+	}
+	first, result := vehicle.Tick(now.Add(time.Second))
+	if first.RouteTarget != contracts.RoutePickup || first.Latitude >= 0 || result != nil {
+		t.Fatalf("expected travel towards pickup, got %+v, result %v", first, result)
+	}
+	atPickup, result := vehicle.Tick(now.Add(6 * time.Second))
+	if atPickup.Latitude != pickup.Latitude || atPickup.RouteTarget != contracts.RouteDestination || result != nil {
+		t.Fatalf("expected arrival at pickup and no completion, got %+v, result %v", atPickup, result)
+	}
+	atDestination, result := vehicle.Tick(now.Add(16 * time.Second))
+	if atDestination.Latitude != destination.Latitude || atDestination.State != delivering || result != nil {
+		t.Fatalf("expected arrival at destination, got %+v, result %v", atDestination, result)
+	}
+	_, result = vehicle.Tick(now.Add(17 * time.Second))
+	if result == nil || result.Status != contracts.Completed {
+		t.Fatalf("expected completion after destination, got %v", result)
+	}
+}

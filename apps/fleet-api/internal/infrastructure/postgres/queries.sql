@@ -2,7 +2,8 @@
 INSERT INTO vehicles (id) VALUES ($1);
 
 -- name: CreateDelivery :exec
-INSERT INTO deliveries (id, latitude, longitude, state) VALUES ($1, $2, $3, 'PENDING');
+INSERT INTO deliveries (id, latitude, longitude, state, pickup_latitude, pickup_longitude)
+VALUES ($1, $2, $3, 'PENDING', $4, $5);
 
 -- name: GetDelivery :one
 SELECT d.*, a.vehicle_id, a.execution_status, a.failure_reason,
@@ -62,3 +63,57 @@ UPDATE command_outbox SET next_attempt_at = $2, attempts = attempts + 1 WHERE id
 -- name: RecordVehicleEvent :exec
 INSERT INTO fleet_vehicle_events (event_id, vehicle_id, event_type, observed_at, payload)
 VALUES ($1, $2, $3, $4, $5) ON CONFLICT (event_id) DO NOTHING;
+
+-- name: ConsoleSnapshot :one
+WITH recent_deliveries AS (
+    SELECT d.id, d.state, d.created_at,
+        jsonb_build_object('latitude', d.latitude, 'longitude', d.longitude) AS destination,
+        CASE WHEN d.pickup_latitude IS NOT NULL THEN
+            jsonb_build_object('latitude', d.pickup_latitude, 'longitude', d.pickup_longitude)
+        END AS pickup,
+        CASE WHEN a.id IS NOT NULL THEN jsonb_strip_nulls(jsonb_build_object(
+            'id', a.id, 'vehicle_id', a.vehicle_id, 'command_id', o.id, 'command_expires_at', o.expires_at,
+            'execution_status', a.execution_status, 'failure_reason', a.failure_reason,
+            'publication_status', CASE WHEN o.published_at IS NOT NULL THEN 'PUBLISHED'
+                WHEN o.expires_at <= now() THEN 'EXPIRED' ELSE 'PENDING' END
+        )) END AS assignment
+    FROM deliveries d
+    LEFT JOIN assignments a ON a.id = d.current_assignment_id
+    LEFT JOIN command_outbox o ON o.assignment_id = a.id
+    ORDER BY (d.state <> 'COMPLETED') DESC, d.created_at DESC, d.id DESC
+    LIMIT 200
+), vehicle_view AS (
+    SELECT v.id, a.id AS assignment_id, a.delivery_id,
+        a.id IS NULL AS available,
+        p.payload AS telemetry,
+        CASE WHEN signal.event_type = 'VehicleBatteryLow' THEN signal.event_type END AS anomaly
+    FROM vehicles v
+    LEFT JOIN assignments a ON a.vehicle_id = v.id AND a.active
+    LEFT JOIN telemetry.latest_vehicle_position p ON p.vehicle_id = v.id
+    LEFT JOIN LATERAL (
+        SELECT e.event_type FROM fleet_vehicle_events e
+        WHERE e.vehicle_id = v.id AND e.event_type IN ('VehicleBatteryLow', 'VehicleBatteryRecovered')
+        ORDER BY e.observed_at DESC, e.event_id DESC LIMIT 1
+    ) signal ON true
+), activity AS (
+    SELECT id, event_type, observed_at, vehicle_id, delivery_id FROM (
+        (SELECT 'fleet-' || id::text AS id, event_type, observed_at, vehicle_id, delivery_id
+         FROM fleet_console_activity ORDER BY observed_at DESC, id DESC LIMIT 100)
+        UNION ALL
+        (SELECT event_id::text, event_type, observed_at, vehicle_id, NULL::uuid
+         FROM fleet_vehicle_events ORDER BY observed_at DESC, event_id DESC LIMIT 100)
+    ) all_events ORDER BY observed_at DESC, id DESC LIMIT 100
+)
+SELECT jsonb_build_object(
+    'vehicles', COALESCE((SELECT jsonb_agg(jsonb_strip_nulls(to_jsonb(v)) ORDER BY v.id) FROM vehicle_view v), '[]'),
+    'deliveries', COALESCE((SELECT jsonb_agg(jsonb_strip_nulls(to_jsonb(d)) ORDER BY d.created_at DESC, d.id DESC) FROM recent_deliveries d), '[]'),
+    'delivery_counts', (SELECT jsonb_build_object(
+         'active', count(*) FILTER (WHERE state IN ('ASSIGNED', 'IN_PROGRESS')),
+         'completed', count(*) FILTER (WHERE state = 'COMPLETED')
+     ) FROM deliveries),
+    'discovered_vehicle_ids', COALESCE((SELECT jsonb_agg(p.vehicle_id ORDER BY p.vehicle_id)
+         FROM telemetry.latest_vehicle_position p
+         WHERE (p.payload->>'timestamp')::timestamptz >= now() - interval '60 seconds'
+           AND NOT EXISTS (SELECT 1 FROM vehicles v WHERE v.id = p.vehicle_id)), '[]'),
+    'events', COALESCE((SELECT jsonb_agg(jsonb_strip_nulls(to_jsonb(e)) ORDER BY e.observed_at DESC, e.id DESC) FROM activity e), '[]')
+)::jsonb AS snapshot;

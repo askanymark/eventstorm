@@ -15,13 +15,16 @@ import (
 )
 
 type API struct {
-	Fleet  application.Fleet
-	Ready  func(context.Context) error
-	Logger *slog.Logger
+	Snapshot func(context.Context) ([]byte, error)
+	Events   *EventStream
+	Fleet    application.Fleet
+	Ready    func(context.Context) error
+	Logger   *slog.Logger
 }
 
 func (api API) Handler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /console", api.console)
 	mux.HandleFunc("POST /vehicles", api.register)
 	mux.HandleFunc("POST /deliveries", api.create)
 	mux.HandleFunc("POST /deliveries/{deliveryId}/assignments", api.assign)
@@ -38,7 +41,11 @@ func (api API) Handler() http.Handler {
 		}
 		reply(w, http.StatusOK, map[string]string{"status": "ready"})
 	})
-	return http.TimeoutHandler(mux, 5*time.Second, "{\"error\":\"request timed out\"}\n")
+	outer := http.NewServeMux()
+	outer.HandleFunc("GET /events", api.Events.ServeHTTP)
+	outer.HandleFunc("GET /metrics", api.Events.Metrics)
+	outer.Handle("/", http.TimeoutHandler(mux, 5*time.Second, "{\"error\":\"request timed out\"}\n"))
+	return outer
 }
 
 func (api API) register(w http.ResponseWriter, r *http.Request) {
@@ -52,21 +59,24 @@ func (api API) register(w http.ResponseWriter, r *http.Request) {
 		api.fail(w, r, err)
 		return
 	}
+	api.Events.Notify()
 	reply(w, http.StatusCreated, input)
 }
 
 func (api API) create(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Destination *contracts.Position `json:"destination"`
+		Pickup      *contracts.Position `json:"pickup"`
 	}
 	if !read(w, r, &input) {
 		return
 	}
-	delivery, err := api.Fleet.CreateDelivery(r.Context(), input.Destination)
+	delivery, err := api.Fleet.CreateDelivery(r.Context(), input.Destination, input.Pickup)
 	if err != nil {
 		api.fail(w, r, err)
 		return
 	}
+	api.Events.Notify()
 	w.Header().Set("Location", "/deliveries/"+delivery.ID)
 	reply(w, http.StatusCreated, delivery)
 }
@@ -83,6 +93,7 @@ func (api API) assign(w http.ResponseWriter, r *http.Request) {
 		api.fail(w, r, err)
 		return
 	}
+	api.Events.Notify()
 	reply(w, http.StatusCreated, assignment)
 }
 
@@ -127,4 +138,15 @@ func reply(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
+}
+
+func (api API) console(w http.ResponseWriter, r *http.Request) {
+	data, err := api.Snapshot(r.Context())
+	if err != nil {
+		api.fail(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(data)
 }

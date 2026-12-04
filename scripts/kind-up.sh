@@ -36,9 +36,11 @@ done
 unset password encoded_password
 
 tag="kind-$(date +%s)-$$"
-for app in fleet-api vehicle-simulator mqtt-ingestor telemetry-processor migrate; do
+for app in fleet-api vehicle-simulator mqtt-ingestor telemetry-processor migrate fleet-web; do
     image="eventstorm-$app:$tag"
-    docker build --provenance=false --sbom=false -t "$image" -f "deploy/docker/$app.Dockerfile" .
+    dockerfile="deploy/docker/$app.Dockerfile"
+    if [ "$app" = fleet-web ]; then dockerfile=apps/fleet-web/Dockerfile; fi
+    docker build --provenance=false --sbom=false -t "$image" -f "$dockerfile" .
     kind load docker-image "$image" --name "$cluster"
 done
 

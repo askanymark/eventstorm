@@ -82,6 +82,19 @@
       "not": {
         "const": "00000000-0000-0000-0000-000000000000"
       }
+    },
+    "route_target": {
+      "type": "string",
+      "enum": [
+        "PICKUP",
+        "DESTINATION"
+      ],
+      "description": "Current route target for an assigned vehicle."
     }
+  },
+  "dependentRequired": {
+    "route_target": [
+      "assignment_id"
+    ]
   }
 }

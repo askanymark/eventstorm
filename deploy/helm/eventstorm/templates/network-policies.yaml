@@ -22,6 +22,7 @@ spec:
         - {port: 53, protocol: TCP}
 {{- end }}
 {{- $flows := list
+  (dict "from" "fleet-web" "fromNS" "eventstorm-fleet" "to" "fleet-api" "toNS" "eventstorm-fleet" "port" 8080)
   (dict "from" "fleet-api" "fromNS" "eventstorm-fleet" "to" "postgres" "toNS" "eventstorm-data" "port" 5432)
   (dict "from" "telemetry-processor" "fromNS" "eventstorm-processing" "to" "postgres" "toNS" "eventstorm-data" "port" 5432)
   (dict "from" "fleet-api" "fromNS" "eventstorm-fleet" "to" "mosquitto" "toNS" "eventstorm-streaming" "port" 1883)

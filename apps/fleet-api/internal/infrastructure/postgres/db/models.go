@@ -34,6 +34,17 @@ type Delivery struct {
 	Longitude           float64
 	State               string
 	CurrentAssignmentID pgtype.UUID
+	PickupLatitude      pgtype.Float8
+	PickupLongitude     pgtype.Float8
+	CreatedAt           pgtype.Timestamptz
+}
+
+type FleetConsoleActivity struct {
+	ID         int64
+	EventType  string
+	ObservedAt pgtype.Timestamptz
+	VehicleID  pgtype.Text
+	DeliveryID pgtype.UUID
 }
 
 type FleetVehicleEvent struct {

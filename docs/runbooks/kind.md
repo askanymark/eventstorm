@@ -23,11 +23,11 @@ kubectl -n eventstorm-streaming exec redpanda-0 -- rpk topic list -X brokers=127
 kubectl -n eventstorm-fleet port-forward svc/fleet-api 28080:8080
 ```
 
-The fleet API is reachable at `http://127.0.0.1:28080` while that port-forward runs. Use a second terminal for REST requests. The telemetry processor and ingestor also expose health and readiness endpoints through their internal Services. The ingestor exposes `/metrics`.
+For the Fleet Operations Console, see the [web port-forward and browser workflow](fleet-console.md#kind). The fleet API is reachable at `http://127.0.0.1:28080` while that port-forward runs. Use a second terminal for REST requests. The telemetry processor and ingestor also expose health and readiness endpoints through their internal Services. The ingestor exposes `/metrics`.
 
 | Namespace | Workloads |
 | --- | --- |
-| `eventstorm-fleet` | Fleet API deployment and Helm release metadata |
+| `eventstorm-fleet` | Fleet API, Fleet Operations Console, and Helm release metadata |
 | `eventstorm-devices` | Simulator StatefulSet with three pods by default |
 | `eventstorm-streaming` | MQTT ingestor, Mosquitto, Redpanda, and topic bootstrap Job |
 | `eventstorm-processing` | Telemetry processor deployment |

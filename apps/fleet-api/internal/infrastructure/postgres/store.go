@@ -33,9 +33,14 @@ func (s *Store) RegisterVehicle(ctx context.Context, id string) error {
 }
 
 func (s *Store) CreateDelivery(ctx context.Context, delivery application.Delivery) error {
-	return s.queries.CreateDelivery(ctx, db.CreateDeliveryParams{
+	params := db.CreateDeliveryParams{
 		ID: dbID(delivery.ID), Latitude: delivery.Destination.Latitude, Longitude: delivery.Destination.Longitude,
-	})
+	}
+	if delivery.Pickup != nil {
+		params.PickupLatitude = pgtype.Float8{Float64: delivery.Pickup.Latitude, Valid: true}
+		params.PickupLongitude = pgtype.Float8{Float64: delivery.Pickup.Longitude, Valid: true}
+	}
+	return s.queries.CreateDelivery(ctx, params)
 }
 
 func (s *Store) GetDelivery(ctx context.Context, id string) (application.Delivery, error) {
@@ -47,6 +52,9 @@ func (s *Store) GetDelivery(ctx context.Context, id string) (application.Deliver
 	delivery := application.Delivery{
 		ID: id, State: domain.DeliveryState(row.State),
 		Destination: contracts.Position{Latitude: row.Latitude, Longitude: row.Longitude},
+	}
+	if row.PickupLatitude.Valid {
+		delivery.Pickup = &contracts.Position{Latitude: row.PickupLatitude.Float64, Longitude: row.PickupLongitude.Float64}
 	}
 	if row.CurrentAssignmentID.Valid {
 		delivery.Assignment = &application.Assignment{
@@ -74,10 +82,14 @@ func (s *Store) Assign(ctx context.Context, deliveryID, vehicleID string, makeCo
 			return mapError(err)
 		}
 
-		command := makeCommand(application.Delivery{
+		route := application.Delivery{
 			ID: deliveryID, State: state,
 			Destination: contracts.Position{Latitude: delivery.Latitude, Longitude: delivery.Longitude},
-		})
+		}
+		if delivery.PickupLatitude.Valid {
+			route.Pickup = &contracts.Position{Latitude: delivery.PickupLatitude.Float64, Longitude: delivery.PickupLongitude.Float64}
+		}
+		command := makeCommand(route)
 		payload, err := json.Marshal(command)
 		if err != nil {
 			return err
@@ -200,4 +212,8 @@ func (s *Store) RecordVehicleEvent(ctx context.Context, event contracts.VehicleE
 		EventID: dbID(event.EventID), VehicleID: event.VehicleID, EventType: event.Type,
 		ObservedAt: pgtype.Timestamptz{Time: event.Timestamp, Valid: true}, Payload: payload,
 	})
+}
+
+func (s *Store) ConsoleSnapshot(ctx context.Context) ([]byte, error) {
+	return s.queries.ConsoleSnapshot(ctx)
 }

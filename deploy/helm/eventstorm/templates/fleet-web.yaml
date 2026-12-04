@@ -1,0 +1,95 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: fleet-web
+  namespace: eventstorm-fleet
+data:
+  runtime-config.js: |
+    window.EVENTSTORM_CONFIG = {{ .Values.fleetWeb | toJson }};
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: fleet-web
+  namespace: eventstorm-fleet
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fleet-web
+  namespace: eventstorm-fleet
+spec:
+  selector:
+    app.kubernetes.io/name: fleet-web
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fleet-web
+  namespace: eventstorm-fleet
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: fleet-web
+  template:
+    metadata:
+      labels:
+        {{- include "eventstorm.labels" "fleet-web" | nindent 8 }}
+      annotations:
+        eventstorm.io/config-checksum: {{ .Values.fleetWeb | toJson | sha256sum | quote }}
+    spec:
+      serviceAccountName: fleet-web
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 20
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        fsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: fleet-web
+          image: eventstorm-fleet-web:{{ .Values.appImageTag }}
+          imagePullPolicy: {{ .Values.appImagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: FLEET_API_ORIGIN
+              value: http://fleet-api.eventstorm-fleet.svc.cluster.local:8080
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: runtime-config
+              mountPath: /usr/share/nginx/html/runtime-config.js
+              subPath: runtime-config.js
+              readOnly: true
+          securityContext:
+            readOnlyRootFilesystem: true
+            {{- include "eventstorm.containerSecurity" . | nindent 12 }}
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+            limits: {cpu: 250m, memory: 128Mi}
+          startupProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 3
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: runtime-config
+          configMap:
+            name: fleet-web

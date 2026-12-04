@@ -3,3 +3,7 @@
 /.idea/
 
 /.kind/
+/apps/fleet-web/node_modules/
+/apps/fleet-web/dist/
+/apps/fleet-web/test-results/
+/apps/fleet-web/playwright-report/

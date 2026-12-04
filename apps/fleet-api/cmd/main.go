@@ -54,7 +54,9 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		ID:           runtimeconfig.String("MQTT_CLIENT_ID", "eventstorm-fleet"),
 		Subscription: contracts.Topic("+", "acks"), Logger: logger,
 	}
+	events := transport.NewEventStream()
 	api := transport.API{
+		Events: events, Snapshot: store.ConsoleSnapshot,
 		Fleet: application.Fleet{Store: store, CommandTTL: ttl}, Logger: logger,
 		Ready: func(ctx context.Context) error {
 			if !bus.Ready() {
@@ -65,7 +67,17 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	}
 
 	group, ctx := errgroup.WithContext(ctx)
+	group.Go(func() error { events.Run(ctx); return nil })
 	if brokers := runtimeconfig.String("KAFKA_BROKERS", ""); brokers != "" {
+		group.Go(func() error {
+			return stream.Consume(ctx, brokers, "eventstorm-fleet-console-v1", contracts.ProcessedTelemetryTopic, logger,
+				func(_ context.Context, record *kgo.Record) error {
+					if position, err := contracts.DecodeTelemetry(record.Value); err == nil && position.VehicleID == string(record.Key) {
+						events.Position(position)
+					}
+					return nil
+				})
+		})
 		group.Go(func() error {
 			return stream.Consume(ctx, brokers, "eventstorm-fleet-vehicle-events-v1", contracts.VehicleEventsTopic, logger,
 				func(ctx context.Context, record *kgo.Record) error {
@@ -74,7 +86,11 @@ func run(ctx context.Context, logger *slog.Logger) error {
 						logger.Warn("discarded invalid derived vehicle event", "partition", record.Partition, "offset", record.Offset)
 						return nil
 					}
-					return store.RecordVehicleEvent(ctx, event, record.Value)
+					if err := store.RecordVehicleEvent(ctx, event, record.Value); err != nil {
+						return err
+					}
+					events.Notify()
+					return nil
 				})
 		})
 	}
@@ -92,12 +108,15 @@ func run(ctx context.Context, logger *slog.Logger) error {
 				logger.Warn("discarded unmatched vehicle result", "command_id", result.CommandID, "vehicle_id", result.VehicleID)
 				return nil
 			}
+			if err == nil {
+				events.Notify()
+			}
 			return err
 		})
 		return nil
 	})
 	group.Go(func() error {
-		dispatch(ctx, store, bus, logger)
+		dispatch(ctx, store, bus, logger, events)
 		return nil
 	})
 	group.Go(func() error {
@@ -106,7 +125,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	return group.Wait()
 }
 
-func dispatch(ctx context.Context, store *postgres.Store, bus *mqttbus.Client, logger *slog.Logger) {
+func dispatch(ctx context.Context, store *postgres.Store, bus *mqttbus.Client, logger *slog.Logger, events *transport.EventStream) {
 	ticker := time.NewTicker(200 * time.Millisecond)
 	defer ticker.Stop()
 	for {
@@ -128,6 +147,7 @@ func dispatch(ctx context.Context, store *postgres.Store, bus *mqttbus.Client, l
 			if !claimed {
 				break
 			}
+			events.Notify()
 		}
 	}
 }

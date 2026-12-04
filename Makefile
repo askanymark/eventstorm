@@ -4,7 +4,7 @@ SQLC_VERSION := v1.31.1
 MIGRATE_VERSION := v4.20.1
 COMPOSE := docker compose --project-directory . --env-file .env -f deploy/compose/compose.yaml
 
-.PHONY: test integration vet build generate generate-check tools dev-env up down logs demo migrate-up images kind-up kind-smoke kind-lint kind-down
+.PHONY: test integration vet build generate generate-check tools dev-env up down logs demo migrate-up images kind-up kind-smoke kind-lint kind-down web-test web-e2e
 
 test:
 	go test ./...
@@ -40,7 +40,7 @@ down: dev-env
 	$(COMPOSE) down
 
 logs: dev-env
-	$(COMPOSE) logs -f fleet-api vehicle-simulator mqtt-ingestor telemetry-processor
+	$(COMPOSE) logs -f fleet-api vehicle-simulator mqtt-ingestor telemetry-processor fleet-web
 
 demo: dev-env
 	sh scripts/demo.sh
@@ -49,7 +49,7 @@ migrate-up: dev-env
 	$(COMPOSE) run --rm migrate
 
 images: dev-env
-	$(COMPOSE) build fleet-api vehicle-simulator mqtt-ingestor telemetry-processor
+	$(COMPOSE) build fleet-api vehicle-simulator mqtt-ingestor telemetry-processor fleet-web
 
 kind-up:
 	sh scripts/kind-up.sh $(HELM_ARGS)
@@ -63,3 +63,9 @@ kind-lint:
 
 kind-down:
 	kind delete cluster --name eventstorm --kubeconfig .kind/kubeconfig
+
+web-test:
+	cd apps/fleet-web && npm test && npm run build
+
+web-e2e:
+	cd apps/fleet-web && npm run e2e

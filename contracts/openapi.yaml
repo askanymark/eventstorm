@@ -5,6 +5,30 @@ info:
 servers:
   - url: http://127.0.0.1:18080
 paths:
+  /console:
+    get:
+      operationId: getConsoleSnapshot
+      responses:
+        '200':
+          description: Registered fleet, recent deliveries and activity, and simulator registration suggestions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsoleSnapshot'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /events:
+    get:
+      operationId: streamConsoleEvents
+      responses:
+        '200':
+          description: SSE positions batches, plus sync and invalidate signals that refresh the console snapshot.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        '503':
+          description: Realtime connection limit reached
   /vehicles:
     post:
       operationId: registerVehicle
@@ -40,6 +64,8 @@ paths:
               required: [destination]
               properties:
                 destination:
+                  $ref: '#/components/schemas/Position'
+                pickup:
                   $ref: '#/components/schemas/Position'
       responses:
         '201':
@@ -202,6 +228,11 @@ components:
           $ref: '#/components/schemas/Id'
         destination:
           $ref: '#/components/schemas/Position'
+        pickup:
+          $ref: '#/components/schemas/Position'
+        created_at:
+          type: string
+          format: date-time
         state:
           enum: [PENDING, ASSIGNED, IN_PROGRESS, COMPLETED]
         assignment:
@@ -231,3 +262,62 @@ components:
       properties:
         error:
           type: string
+    ConsoleSnapshot:
+      type: object
+      required: [vehicles, deliveries, events, discovered_vehicle_ids, delivery_counts]
+      properties:
+        vehicles:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConsoleVehicle'
+        deliveries:
+          type: array
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/Delivery'
+        events:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/Activity'
+        delivery_counts:
+          type: object
+          required: [active, completed]
+          properties:
+            active: { type: integer, minimum: 0 }
+            completed: { type: integer, minimum: 0 }
+        discovered_vehicle_ids:
+          type: array
+          items:
+            $ref: '#/components/schemas/VehicleId'
+    ConsoleVehicle:
+      type: object
+      required: [id, available]
+      properties:
+        id:
+          $ref: '#/components/schemas/VehicleId'
+        available:
+          type: boolean
+        delivery_id:
+          $ref: '#/components/schemas/Id'
+        assignment_id:
+          $ref: '#/components/schemas/Id'
+        anomaly:
+          enum: [VehicleBatteryLow]
+        telemetry:
+          $ref: './telemetry/position.v1.schema.json'
+    Activity:
+      type: object
+      required: [id, event_type, observed_at]
+      properties:
+        id:
+          type: string
+        event_type:
+          type: string
+        observed_at:
+          type: string
+          format: date-time
+        vehicle_id:
+          $ref: '#/components/schemas/VehicleId'
+        delivery_id:
+          $ref: '#/components/schemas/Id'

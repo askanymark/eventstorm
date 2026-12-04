@@ -1,10 +1,10 @@
 # EventStorm
 
-EventStorm is a fleet management and vehicle telemetry platform. The local stack runs the fleet API, vehicle simulator, MQTT ingestor, and telemetry processor. PostgreSQL owns fleet state and the latest telemetry, Mosquitto handles device communication, and Redpanda retains telemetry and derived events.
+EventStorm is a fleet management and vehicle telemetry platform. The local stack runs the fleet API, vehicle simulator, MQTT ingestor, telemetry processor, and Fleet Operations Console. PostgreSQL owns fleet state and the latest telemetry, Mosquitto handles device communication, and Redpanda retains telemetry and derived events.
 
 ## Run locally
 
-Use Docker with Compose v2 or later, Make, curl, and jq. The first run pulls pinned public images and builds four Go application images.
+Use Docker with Compose v2 or later, Make, curl, and jq. The first run pulls pinned public images and builds the application images.
 
 ```sh
 make up
@@ -22,10 +22,13 @@ Once the applications are ready, the demo registers `vehicle-01`, creates a deli
 | Redpanda Kafka API | `127.0.0.1:19092` |
 | MQTT ingestor probes and metrics | `http://127.0.0.1:18082` |
 | Telemetry processor probes | `http://127.0.0.1:18083` |
+| Fleet Operations Console | `http://127.0.0.1:18084` |
 
 Use `make logs` to follow the application logs and `make down` to stop the stack while retaining its named volumes. Compose applies migrations with a one-shot golang-migrate service before starting the API. `make migrate-up` reapplies any outstanding migrations. The dev password is generated in a local, gitignored `.env`. Keep that file with the PostgreSQL volume it was initialized with.
 
 Export `FLEET_PORT`, `SIMULATOR_PORT`, `MQTT_PORT`, or `POSTGRES_PORT` before running Make to override a host port. Set `VEHICLE_ID`, `START_LATITUDE`, `START_LONGITUDE`, `SPEED_KPH`, `SIMULATION_TIME_SCALE`, or `TELEMETRY_INTERVAL` to configure the simulation. Set `DESTINATION_JSON` for the demo when using a different starting location. `COMMAND_TTL` defaults to 10 minutes.
+
+Open the Fleet Operations Console to register a simulator, create and assign a delivery, and follow its position and command status. The [console runbook](docs/runbooks/fleet-console.md) covers local access, kind, and browser testing.
 
 ## Run on Kubernetes
 
@@ -75,5 +78,7 @@ After changing PostgreSQL migrations or named SQL queries, run `make generate` a
 1. **Foundation** — REST assignment, PostgreSQL outbox, and an MQTT delivery workflow.
 2. **Durable event streaming** — Redpanda, MQTT ingestion, and a telemetry processor with deduplication, offset management, and a dead-letter topic.
 3. **Kubernetes** — a working kind and Helm deployment with multiple simulator pods and stable identities.
-4. **Civo and GitOps** — Terraform, Argo CD, and container image publishing.
-5. **Scaling and resilience** — consumer lag autoscaling, load testing, and measured failure experiments.
+   - **3.1 Fleet Operations Console** — live map, delivery dispatch, and Server-Sent Events on Compose and kind.
+4. **Civo and GitOps** — Terraform, Argo CD, container image publishing, and authenticated frontend ingress with TLS.
+5. **Scaling and resilience** — consumer lag autoscaling, browser reconnect and SSE load testing, and measured failure experiments.
+6. **Advanced simulation and operations** — optional scenario controls, route playback, and fleet optimisation.

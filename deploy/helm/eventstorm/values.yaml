@@ -38,3 +38,9 @@ appResources:
   limits:
     cpu: 500m
     memory: 256Mi
+
+fleetWeb:
+  mapStyle: https://tiles.openfreemap.org/styles/positron
+  latitude: 51.5074
+  longitude: -0.1278
+  region: London, UK

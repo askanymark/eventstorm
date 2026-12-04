@@ -167,6 +167,24 @@ services:
       timeout: 2s
       retries: 15
 
+
+  fleet-web:
+    build:
+      context: .
+      dockerfile: apps/fleet-web/Dockerfile
+    depends_on:
+      fleet-api:
+        condition: service_healthy
+    environment:
+      FLEET_API_ORIGIN: http://fleet-api:8080
+    ports:
+      - "127.0.0.1:${FLEET_WEB_PORT:-18084}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
 volumes:
   postgres-data:
   mqtt-data:

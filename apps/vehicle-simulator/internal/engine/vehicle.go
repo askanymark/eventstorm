@@ -18,16 +18,17 @@ const (
 )
 
 type Vehicle struct {
-	id         string
-	position   contracts.Position
-	speed      float64
-	timeScale  float64
-	heading    float64
-	sequence   uint64
-	state      string
-	active     *contracts.Command
-	lastUpdate time.Time
-	history    map[string]contracts.Result
+	id          string
+	position    contracts.Position
+	speed       float64
+	timeScale   float64
+	heading     float64
+	sequence    uint64
+	state       string
+	active      *contracts.Command
+	routeTarget string
+	lastUpdate  time.Time
+	history     map[string]contracts.Result
 }
 
 func New(id string, position contracts.Position, speedKPH, timeScale float64) *Vehicle {
@@ -51,6 +52,10 @@ func (v *Vehicle) Handle(command contracts.Command, now time.Time) contracts.Res
 	}
 
 	v.active = &command
+	v.routeTarget = contracts.RouteDestination
+	if command.Payload.Pickup != nil {
+		v.routeTarget = contracts.RoutePickup
+	}
 	v.state = assigned
 	v.lastUpdate = now
 	return v.record(command.ID, contracts.Accepted, "", now)
@@ -69,10 +74,18 @@ func (v *Vehicle) Tick(now time.Time) (contracts.Telemetry, *contracts.Result) {
 		case assigned, enRoute:
 			v.state = enRoute
 			distanceKM := v.speed * now.Sub(v.lastUpdate).Hours() * v.timeScale
-			if v.advance(*v.active.Payload.Destination, distanceKM) {
-				v.state = delivering
-			} else {
+			target := v.active.Payload.Destination
+			if v.routeTarget == contracts.RoutePickup {
+				target = v.active.Payload.Pickup
+			}
+			switch {
+			case !v.advance(*target, distanceKM):
 				speed = v.speed
+			case v.routeTarget == contracts.RoutePickup:
+				// Report the exact pickup position before starting the second leg.
+				v.routeTarget = contracts.RouteDestination
+			default:
+				v.state = delivering
 			}
 		}
 		v.lastUpdate = now
@@ -86,6 +99,7 @@ func (v *Vehicle) Tick(now time.Time) (contracts.Telemetry, *contracts.Result) {
 	}
 	if v.active != nil {
 		telemetry.AssignmentID = v.active.Payload.AssignmentID
+		telemetry.RouteTarget = v.routeTarget
 	}
 	return telemetry, result
 }

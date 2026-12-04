@@ -43,7 +43,13 @@ func (p Position) Valid() bool {
 	return math.Abs(p.Latitude) <= 90 && math.Abs(p.Longitude) <= 180
 }
 
+const (
+	RoutePickup      = "PICKUP"
+	RouteDestination = "DESTINATION"
+)
+
 type AssignmentPayload struct {
+	Pickup       *Position `json:"pickup,omitempty"`
 	AssignmentID string    `json:"assignment_id"`
 	DeliveryID   string    `json:"delivery_id"`
 	Destination  *Position `json:"destination"`
@@ -68,6 +74,9 @@ func (c Command) Validate() error {
 	if c.Type != AssignDelivery || !ValidID(c.Payload.AssignmentID) ||
 		!ValidID(c.Payload.DeliveryID) || c.Payload.Destination == nil || !c.Payload.Destination.Valid() {
 		return errors.New("invalid assignment payload")
+	}
+	if c.Payload.Pickup != nil && !c.Payload.Pickup.Valid() {
+		return errors.New("invalid assignment pickup")
 	}
 	return nil
 }
@@ -99,6 +108,7 @@ func (r Result) Validate() error {
 }
 
 type Telemetry struct {
+	RouteTarget    string    `json:"route_target,omitempty"`
 	EventID        string    `json:"event_id"`
 	Version        int       `json:"schema_version"`
 	VehicleID      string    `json:"vehicle_id"`

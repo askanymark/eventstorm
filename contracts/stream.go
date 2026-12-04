@@ -34,6 +34,10 @@ func DecodeTelemetry(data []byte) (Telemetry, error) {
 	if _, exists := fields["assignment_id"]; exists && !ValidID(t.AssignmentID) {
 		return t, errors.New("invalid telemetry assignment ID")
 	}
+	if _, exists := fields["route_target"]; exists &&
+		(t.AssignmentID == "" || (t.RouteTarget != RoutePickup && t.RouteTarget != RouteDestination)) {
+		return t, errors.New("invalid telemetry route target")
+	}
 	if !ValidID(t.EventID) || !ValidVehicleID(t.VehicleID) || t.Version != Version || t.Sequence == 0 || t.Timestamp.IsZero() {
 		return t, errors.New("invalid telemetry envelope")
 	}

@@ -52,7 +52,7 @@ func TestDeliverySurvivesFleetRestart(t *testing.T) {
 	database := startPostgres(t)
 	migrate := func(operation ...string) { migrateDatabase(t, root, database, operation...) }
 	migrate("up")
-	migrate("down", "2")
+	migrate("down", "3")
 	migrate("up")
 	broker := startMosquitto(t, root)
 
@@ -134,6 +134,7 @@ func TestDeliverySurvivesFleetRestart(t *testing.T) {
 	require.NoError(t, contracts.Decode(payload, &command))
 	require.NoError(t, command.Validate())
 	require.Equal(t, pending.Assignment.CommandID, command.ID)
+	require.Equal(t, &contracts.Position{Latitude: 51.5069, Longitude: -0.1278}, command.Payload.Pickup)
 
 	require.Eventually(t, func() bool {
 		current, ok := getDelivery(fleet, winner)
@@ -147,14 +148,18 @@ func TestDeliverySurvivesFleetRestart(t *testing.T) {
 			current.Assignment.Publication == "PUBLISHED" && current.Assignment.Execution == contracts.Completed
 	}, 15*time.Second, 100*time.Millisecond, "completion never reached the fleet database")
 
-	var moved, arrived bool
+	var moved, pickedUp, arrived bool
 	for len(telemetry) > 0 {
 		position := <-telemetry
-		moved = moved || position.State == "EN_ROUTE" && position.Latitude > 51.5074 && position.Latitude < 51.5089
-		arrived = arrived || position.State == "DELIVERING" && position.Latitude == 51.5089
+		moved = moved || position.RouteTarget == contracts.RoutePickup && position.Latitude < 51.5074
+		if position.RouteTarget == contracts.RouteDestination && position.Latitude == 51.5069 {
+			pickedUp = true
+		}
+		arrived = arrived || pickedUp && position.State == "DELIVERING" && position.Latitude == 51.5089
 	}
 	require.True(t, moved, "missing movement telemetry")
-	require.True(t, arrived, "missing destination telemetry")
+	require.True(t, pickedUp, "missing pickup telemetry")
+	require.True(t, arrived, "missing destination telemetry after pickup")
 	requireStatus(t, fleet+"/deliveries/"+winner+"/assignments", `{"vehicle_id":"vehicle-01"}`, http.StatusConflict, nil)
 
 	// A completed assignment frees the vehicle for another delivery.
@@ -275,7 +280,7 @@ func awaitToken(t *testing.T, token mqtt.Token) {
 func createDelivery(t *testing.T, fleet string) delivery {
 	t.Helper()
 	var created delivery
-	requireStatus(t, fleet+"/deliveries", `{"destination":{"latitude":51.5089,"longitude":-0.1278}}`, http.StatusCreated, &created)
+	requireStatus(t, fleet+"/deliveries", `{"pickup":{"latitude":51.5069,"longitude":-0.1278},"destination":{"latitude":51.5089,"longitude":-0.1278}}`, http.StatusCreated, &created)
 	require.Equal(t, "PENDING", created.State)
 	require.NotEmpty(t, created.ID)
 	return created

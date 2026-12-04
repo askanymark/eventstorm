@@ -35,6 +35,68 @@ func (q *Queries) ClaimCommand(ctx context.Context) (CommandOutbox, error) {
 	return i, err
 }
 
+const consoleSnapshot = `-- name: ConsoleSnapshot :one
+WITH recent_deliveries AS (
+    SELECT d.id, d.state, d.created_at,
+        jsonb_build_object('latitude', d.latitude, 'longitude', d.longitude) AS destination,
+        CASE WHEN d.pickup_latitude IS NOT NULL THEN
+            jsonb_build_object('latitude', d.pickup_latitude, 'longitude', d.pickup_longitude)
+        END AS pickup,
+        CASE WHEN a.id IS NOT NULL THEN jsonb_strip_nulls(jsonb_build_object(
+            'id', a.id, 'vehicle_id', a.vehicle_id, 'command_id', o.id, 'command_expires_at', o.expires_at,
+            'execution_status', a.execution_status, 'failure_reason', a.failure_reason,
+            'publication_status', CASE WHEN o.published_at IS NOT NULL THEN 'PUBLISHED'
+                WHEN o.expires_at <= now() THEN 'EXPIRED' ELSE 'PENDING' END
+        )) END AS assignment
+    FROM deliveries d
+    LEFT JOIN assignments a ON a.id = d.current_assignment_id
+    LEFT JOIN command_outbox o ON o.assignment_id = a.id
+    ORDER BY (d.state <> 'COMPLETED') DESC, d.created_at DESC, d.id DESC
+    LIMIT 200
+), vehicle_view AS (
+    SELECT v.id, a.id AS assignment_id, a.delivery_id,
+        a.id IS NULL AS available,
+        p.payload AS telemetry,
+        CASE WHEN signal.event_type = 'VehicleBatteryLow' THEN signal.event_type END AS anomaly
+    FROM vehicles v
+    LEFT JOIN assignments a ON a.vehicle_id = v.id AND a.active
+    LEFT JOIN telemetry.latest_vehicle_position p ON p.vehicle_id = v.id
+    LEFT JOIN LATERAL (
+        SELECT e.event_type FROM fleet_vehicle_events e
+        WHERE e.vehicle_id = v.id AND e.event_type IN ('VehicleBatteryLow', 'VehicleBatteryRecovered')
+        ORDER BY e.observed_at DESC, e.event_id DESC LIMIT 1
+    ) signal ON true
+), activity AS (
+    SELECT id, event_type, observed_at, vehicle_id, delivery_id FROM (
+        (SELECT 'fleet-' || id::text AS id, event_type, observed_at, vehicle_id, delivery_id
+         FROM fleet_console_activity ORDER BY observed_at DESC, id DESC LIMIT 100)
+        UNION ALL
+        (SELECT event_id::text, event_type, observed_at, vehicle_id, NULL::uuid
+         FROM fleet_vehicle_events ORDER BY observed_at DESC, event_id DESC LIMIT 100)
+    ) all_events ORDER BY observed_at DESC, id DESC LIMIT 100
+)
+SELECT jsonb_build_object(
+    'vehicles', COALESCE((SELECT jsonb_agg(jsonb_strip_nulls(to_jsonb(v)) ORDER BY v.id) FROM vehicle_view v), '[]'),
+    'deliveries', COALESCE((SELECT jsonb_agg(jsonb_strip_nulls(to_jsonb(d)) ORDER BY d.created_at DESC, d.id DESC) FROM recent_deliveries d), '[]'),
+    'delivery_counts', (SELECT jsonb_build_object(
+         'active', count(*) FILTER (WHERE state IN ('ASSIGNED', 'IN_PROGRESS')),
+         'completed', count(*) FILTER (WHERE state = 'COMPLETED')
+     ) FROM deliveries),
+    'discovered_vehicle_ids', COALESCE((SELECT jsonb_agg(p.vehicle_id ORDER BY p.vehicle_id)
+         FROM telemetry.latest_vehicle_position p
+         WHERE (p.payload->>'timestamp')::timestamptz >= now() - interval '60 seconds'
+           AND NOT EXISTS (SELECT 1 FROM vehicles v WHERE v.id = p.vehicle_id)), '[]'),
+    'events', COALESCE((SELECT jsonb_agg(jsonb_strip_nulls(to_jsonb(e)) ORDER BY e.observed_at DESC, e.id DESC) FROM activity e), '[]')
+)::jsonb AS snapshot
+`
+
+func (q *Queries) ConsoleSnapshot(ctx context.Context) ([]byte, error) {
+	row := q.db.QueryRow(ctx, consoleSnapshot)
+	var snapshot []byte
+	err := row.Scan(&snapshot)
+	return snapshot, err
+}
+
 const createAssignment = `-- name: CreateAssignment :exec
 INSERT INTO assignments (id, delivery_id, vehicle_id) VALUES ($1, $2, $3)
 `
@@ -51,17 +113,26 @@ func (q *Queries) CreateAssignment(ctx context.Context, arg CreateAssignmentPara
 }
 
 const createDelivery = `-- name: CreateDelivery :exec
-INSERT INTO deliveries (id, latitude, longitude, state) VALUES ($1, $2, $3, 'PENDING')
+INSERT INTO deliveries (id, latitude, longitude, state, pickup_latitude, pickup_longitude)
+VALUES ($1, $2, $3, 'PENDING', $4, $5)
 `
 
 type CreateDeliveryParams struct {
-	ID        pgtype.UUID
-	Latitude  float64
-	Longitude float64
+	ID              pgtype.UUID
+	Latitude        float64
+	Longitude       float64
+	PickupLatitude  pgtype.Float8
+	PickupLongitude pgtype.Float8
 }
 
 func (q *Queries) CreateDelivery(ctx context.Context, arg CreateDeliveryParams) error {
-	_, err := q.db.Exec(ctx, createDelivery, arg.ID, arg.Latitude, arg.Longitude)
+	_, err := q.db.Exec(ctx, createDelivery,
+		arg.ID,
+		arg.Latitude,
+		arg.Longitude,
+		arg.PickupLatitude,
+		arg.PickupLongitude,
+	)
 	return err
 }
 
@@ -113,7 +184,7 @@ func (q *Queries) FindCommandAssignment(ctx context.Context, arg FindCommandAssi
 }
 
 const getDelivery = `-- name: GetDelivery :one
-SELECT d.id, d.latitude, d.longitude, d.state, d.current_assignment_id, a.vehicle_id, a.execution_status, a.failure_reason,
+SELECT d.id, d.latitude, d.longitude, d.state, d.current_assignment_id, d.pickup_latitude, d.pickup_longitude, d.created_at, a.vehicle_id, a.execution_status, a.failure_reason,
        o.id AS command_id, o.expires_at AS command_expires_at,
        COALESCE(CASE WHEN o.published_at IS NOT NULL THEN 'PUBLISHED'
             WHEN o.expires_at <= now() THEN 'EXPIRED'
@@ -131,6 +202,9 @@ type GetDeliveryRow struct {
 	Longitude           float64
 	State               string
 	CurrentAssignmentID pgtype.UUID
+	PickupLatitude      pgtype.Float8
+	PickupLongitude     pgtype.Float8
+	CreatedAt           pgtype.Timestamptz
 	VehicleID           pgtype.Text
 	ExecutionStatus     pgtype.Text
 	FailureReason       pgtype.Text
@@ -148,6 +222,9 @@ func (q *Queries) GetDelivery(ctx context.Context, id pgtype.UUID) (GetDeliveryR
 		&i.Longitude,
 		&i.State,
 		&i.CurrentAssignmentID,
+		&i.PickupLatitude,
+		&i.PickupLongitude,
+		&i.CreatedAt,
 		&i.VehicleID,
 		&i.ExecutionStatus,
 		&i.FailureReason,
@@ -177,7 +254,7 @@ func (q *Queries) LockAssignment(ctx context.Context, id pgtype.UUID) (Assignmen
 }
 
 const lockDelivery = `-- name: LockDelivery :one
-SELECT id, latitude, longitude, state, current_assignment_id FROM deliveries WHERE id = $1 FOR UPDATE
+SELECT id, latitude, longitude, state, current_assignment_id, pickup_latitude, pickup_longitude, created_at FROM deliveries WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockDelivery(ctx context.Context, id pgtype.UUID) (Delivery, error) {
@@ -189,6 +266,9 @@ func (q *Queries) LockDelivery(ctx context.Context, id pgtype.UUID) (Delivery, e
 		&i.Longitude,
 		&i.State,
 		&i.CurrentAssignmentID,
+		&i.PickupLatitude,
+		&i.PickupLongitude,
+		&i.CreatedAt,
 	)
 	return i, err
 }

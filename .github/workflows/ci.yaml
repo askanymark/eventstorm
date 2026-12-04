@@ -26,3 +26,25 @@ jobs:
         run: make integration
       - name: Build application images
         run: make images
+
+  fleet-web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@v4.4.0
+        with:
+          node-version: '22.22.3'
+          cache: npm
+          cache-dependency-path: apps/fleet-web/package-lock.json
+      - run: npm ci
+        working-directory: apps/fleet-web
+      - name: Verify generated types
+        run: |
+          npm run types --prefix apps/fleet-web
+          git diff --exit-code -- apps/fleet-web/src/api/schema.ts
+      - run: make web-test
+      - run: npx playwright install --with-deps chromium
+        working-directory: apps/fleet-web
+      - run: make up
+      - run: make web-e2e

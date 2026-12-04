@@ -13,6 +13,7 @@ import (
 
 type Delivery struct {
 	ID          string               `json:"id"`
+	Pickup      *contracts.Position  `json:"pickup,omitempty"`
 	Destination contracts.Position   `json:"destination"`
 	State       domain.DeliveryState `json:"state"`
 	Assignment  *Assignment          `json:"assignment,omitempty"`
@@ -48,11 +49,14 @@ func (f Fleet) RegisterVehicle(ctx context.Context, id string) error {
 	return f.Store.RegisterVehicle(ctx, id)
 }
 
-func (f Fleet) CreateDelivery(ctx context.Context, destination *contracts.Position) (Delivery, error) {
+func (f Fleet) CreateDelivery(ctx context.Context, destination, pickup *contracts.Position) (Delivery, error) {
 	if destination == nil || !destination.Valid() {
 		return Delivery{}, fmt.Errorf("%w: valid destination coordinates required", domain.ErrInvalid)
 	}
-	delivery := Delivery{ID: uuid.NewString(), Destination: *destination, State: domain.Pending}
+	if pickup != nil && !pickup.Valid() {
+		return Delivery{}, fmt.Errorf("%w: valid pickup coordinates required", domain.ErrInvalid)
+	}
+	delivery := Delivery{ID: uuid.NewString(), Pickup: pickup, Destination: *destination, State: domain.Pending}
 	return delivery, f.Store.CreateDelivery(ctx, delivery)
 }
 
@@ -78,7 +82,7 @@ func (f Fleet) Assign(ctx context.Context, deliveryID, vehicleID string) (Assign
 			Type: contracts.AssignDelivery, IssuedAt: now, ExpiresAt: assignment.CommandExpiresAt,
 			CorrelationID: assignment.ID,
 			Payload: contracts.AssignmentPayload{
-				AssignmentID: assignment.ID, DeliveryID: delivery.ID, Destination: &delivery.Destination,
+				AssignmentID: assignment.ID, DeliveryID: delivery.ID, Pickup: delivery.Pickup, Destination: &delivery.Destination,
 			},
 		}
 	})
