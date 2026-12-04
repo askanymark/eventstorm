@@ -22,7 +22,7 @@ jobs:
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - name: Check code and generated queries
         run: make generate-check test vet
-      - name: Run PostgreSQL and MQTT integration tests
+      - name: Run PostgreSQL, MQTT, and streaming integration tests
         run: make integration
-      - name: Build both application images
+      - name: Build application images
         run: make images

@@ -213,6 +213,30 @@ func (q *Queries) RecordPublished(ctx context.Context, id pgtype.UUID) error {
 	return err
 }
 
+const recordVehicleEvent = `-- name: RecordVehicleEvent :exec
+INSERT INTO fleet_vehicle_events (event_id, vehicle_id, event_type, observed_at, payload)
+VALUES ($1, $2, $3, $4, $5) ON CONFLICT (event_id) DO NOTHING
+`
+
+type RecordVehicleEventParams struct {
+	EventID    pgtype.UUID
+	VehicleID  string
+	EventType  string
+	ObservedAt pgtype.Timestamptz
+	Payload    []byte
+}
+
+func (q *Queries) RecordVehicleEvent(ctx context.Context, arg RecordVehicleEventParams) error {
+	_, err := q.db.Exec(ctx, recordVehicleEvent,
+		arg.EventID,
+		arg.VehicleID,
+		arg.EventType,
+		arg.ObservedAt,
+		arg.Payload,
+	)
+	return err
+}
+
 const registerVehicle = `-- name: RegisterVehicle :exec
 INSERT INTO vehicles (id) VALUES ($1)
 `

@@ -16,8 +16,10 @@ import (
 	"eventstorm/contracts"
 	"eventstorm/internal/mqttbus"
 	"eventstorm/internal/runtimeconfig"
+	"eventstorm/internal/stream"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/twmb/franz-go/pkg/kgo"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -63,6 +65,20 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	}
 
 	group, ctx := errgroup.WithContext(ctx)
+	if brokers := runtimeconfig.String("KAFKA_BROKERS", ""); brokers != "" {
+		group.Go(func() error {
+			return stream.Consume(ctx, brokers, "eventstorm-fleet-vehicle-events-v1", contracts.VehicleEventsTopic, logger,
+				func(ctx context.Context, record *kgo.Record) error {
+					event, err := contracts.DecodeVehicleEvent(record.Value)
+					if err != nil || event.VehicleID != string(record.Key) {
+						logger.Warn("discarded invalid derived vehicle event", "partition", record.Partition, "offset", record.Offset)
+						return nil
+					}
+					return store.RecordVehicleEvent(ctx, event, record.Value)
+				})
+		})
+	}
+
 	group.Go(func() error {
 		bus.Run(ctx, func(ctx context.Context, topic string, data []byte) error {
 			var result contracts.Result

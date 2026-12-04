@@ -135,7 +135,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 
 			if bus.Ready() {
 				attempt, cancel := context.WithTimeout(ctx, time.Second)
-				err := publish(attempt, bus, contracts.Topic(id, "telemetry"), 0, telemetry)
+				err := publish(attempt, bus, contracts.Topic(id, "telemetry"), 1, telemetry)
 				cancel()
 				if err != nil {
 					logger.Warn("telemetry publish failed", "error", err)

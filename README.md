@@ -1,10 +1,10 @@
 # EventStorm
 
-EventStorm is a fleet management and vehicle telemetry platform. Milestone 1 runs one fleet API and one simulated vehicle locally, with PostgreSQL as the source of truth and Mosquitto for device communication.
+EventStorm is a fleet management and vehicle telemetry platform. The local stack runs the fleet API, vehicle simulator, MQTT ingestor, and telemetry processor. PostgreSQL owns fleet state and the latest telemetry, Mosquitto handles device communication, and Redpanda retains telemetry and derived events.
 
 ## Run locally
 
-Use Docker with Compose v2 or later, Make, curl, and jq. The first run pulls pinned public images and builds both Go application images.
+Use Docker with Compose v2 or later, Make, curl, and jq. The first run pulls pinned public images and builds four Go application images.
 
 ```sh
 make up
@@ -19,8 +19,11 @@ Once the applications are ready, the demo registers `vehicle-01`, creates a deli
 | Simulator health endpoints | `http://127.0.0.1:18081` |
 | Mosquitto | `tcp://127.0.0.1:11883` |
 | PostgreSQL | `127.0.0.1:15432` |
+| Redpanda Kafka API | `127.0.0.1:19092` |
+| MQTT ingestor probes and metrics | `http://127.0.0.1:18082` |
+| Telemetry processor probes | `http://127.0.0.1:18083` |
 
-Use `make logs` to follow the two applications and `make down` to stop the stack while retaining its named volumes. Compose applies migrations with a one-shot golang-migrate service before starting the API. `make migrate-up` reapplies any outstanding migrations. The dev password is generated in a local, gitignored `.env`. Keep that file with the PostgreSQL volume it was initialized with.
+Use `make logs` to follow the application logs and `make down` to stop the stack while retaining its named volumes. Compose applies migrations with a one-shot golang-migrate service before starting the API. `make migrate-up` reapplies any outstanding migrations. The dev password is generated in a local, gitignored `.env`. Keep that file with the PostgreSQL volume it was initialized with.
 
 Export `FLEET_PORT`, `SIMULATOR_PORT`, `MQTT_PORT`, or `POSTGRES_PORT` before running Make to override a host port. Set `VEHICLE_ID`, `START_LATITUDE`, `START_LONGITUDE`, `SPEED_KPH`, `SIMULATION_TIME_SCALE`, or `TELEMETRY_INTERVAL` to configure the simulation. Set `DESTINATION_JSON` for the demo when using a different starting location. `COMMAND_TTL` defaults to 10 minutes.
 
@@ -39,6 +42,8 @@ See the [OpenAPI contract](contracts/openapi.yaml). The simulator publishes posi
 ## Architecture
 
 The fleet API creates the assignment and its outbox command in one PostgreSQL transaction. Its worker publishes to MQTT and records broker acknowledgement. The simulator caches each command result by ID, moves toward the delivery coordinates, and sends acceptance and completion. The fleet subscriber commits the result to PostgreSQL before acknowledging the inbound MQTT message. A replay therefore cannot reverse or repeat the corresponding state transition.
+
+The MQTT ingestor forwards telemetry to Redpanda, and the telemetry processor maintains the latest position and emits low and recovered battery events for the fleet API. Malformed telemetry goes to a dead-letter topic. See the [streaming design](docs/architecture/milestone-2.md) for topics, replay semantics, and failure limits.
 
 See the [vertical slice design](docs/architecture/milestone-1.md) and [local runbook](docs/runbooks/local-development.md) for publication status, failure modes, and recovery limits.
 

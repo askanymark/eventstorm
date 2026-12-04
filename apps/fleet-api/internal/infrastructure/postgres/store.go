@@ -194,3 +194,10 @@ func mapError(err error) error {
 	}
 	return err
 }
+
+func (s *Store) RecordVehicleEvent(ctx context.Context, event contracts.VehicleEvent, payload []byte) error {
+	return s.queries.RecordVehicleEvent(ctx, db.RecordVehicleEventParams{
+		EventID: dbID(event.EventID), VehicleID: event.VehicleID, EventType: event.Type,
+		ObservedAt: pgtype.Timestamptz{Time: event.Timestamp, Valid: true}, Payload: payload,
+	})
+}

@@ -38,7 +38,7 @@ down: dev-env
 	$(COMPOSE) down
 
 logs: dev-env
-	$(COMPOSE) logs -f fleet-api vehicle-simulator
+	$(COMPOSE) logs -f fleet-api vehicle-simulator mqtt-ingestor telemetry-processor
 
 demo: dev-env
 	sh scripts/demo.sh
@@ -47,4 +47,4 @@ migrate-up: dev-env
 	$(COMPOSE) run --rm migrate
 
 images: dev-env
-	$(COMPOSE) build fleet-api vehicle-simulator
+	$(COMPOSE) build fleet-api vehicle-simulator mqtt-ingestor telemetry-processor

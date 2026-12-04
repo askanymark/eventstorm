@@ -36,6 +36,28 @@ type Delivery struct {
 	CurrentAssignmentID pgtype.UUID
 }
 
+type FleetVehicleEvent struct {
+	EventID    pgtype.UUID
+	VehicleID  string
+	EventType  string
+	ObservedAt pgtype.Timestamptz
+	Payload    []byte
+}
+
+type TelemetryLatestVehiclePosition struct {
+	VehicleID string
+	Payload   []byte
+}
+
+type TelemetryProcessedEvent struct {
+	EventID         pgtype.UUID
+	VehicleID       string
+	SourcePartition int32
+	SourceOffset    int64
+	PositionPayload []byte
+	DerivedPayload  []byte
+}
+
 type Vehicle struct {
 	ID string
 }

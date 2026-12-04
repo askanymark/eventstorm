@@ -1,5 +1,7 @@
 # Milestone 1 delivery workflow
 
+The original workflow is shown here. See the [Milestone 2 design](milestone-2.md) for the current QoS 1 telemetry path and dedicated streaming services.
+
 ```mermaid
 sequenceDiagram
     participant Client

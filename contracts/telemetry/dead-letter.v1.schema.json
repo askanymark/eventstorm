@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EventStorm telemetry dead letter v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "source",
+    "topic",
+    "reason",
+    "payload_base64",
+    "truncated"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "source": {
+      "enum": [
+        "mqtt",
+        "kafka"
+      ]
+    },
+    "topic": {
+      "type": "string",
+      "minLength": 1
+    },
+    "vehicle_id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$"
+    },
+    "partition": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "offset": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "payload_base64": {
+      "type": "string",
+      "contentEncoding": "base64"
+    },
+    "truncated": {
+      "type": "boolean"
+    }
+  },
+  "if": {
+    "properties": {
+      "source": {
+        "const": "kafka"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "partition",
+      "offset"
+    ]
+  }
+}

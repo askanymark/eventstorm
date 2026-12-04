@@ -49,32 +49,12 @@ func TestDeliverySurvivesFleetRestart(t *testing.T) {
 		run(t, root, "go", "build", "-o", filepath.Join(binaries, name), "./apps/"+name+"/cmd")
 	}
 
-	password := uuid.NewString()
-	dbEndpoint := containerEndpoint(t, "postgres:17.11-alpine", "5432/tcp",
-		testcontainers.WithEnv(map[string]string{
-			"POSTGRES_USER": "eventstorm", "POSTGRES_DB": "eventstorm", "POSTGRES_PASSWORD": password,
-		}),
-		testcontainers.WithWaitStrategy(wait.ForLog("database system is ready to accept connections").WithOccurrence(2)),
-	)
-	database := (&url.URL{
-		Scheme: "postgres", User: url.UserPassword("eventstorm", password),
-		Host: dbEndpoint, Path: "/eventstorm", RawQuery: "sslmode=disable",
-	}).String()
-	migrate := func(operation ...string) {
-		args := []string{"-path", "apps/fleet-api/migrations", "-database", database}
-		run(t, root, "migrate", append(args, operation...)...)
-	}
+	database := startPostgres(t)
+	migrate := func(operation ...string) { migrateDatabase(t, root, database, operation...) }
 	migrate("up")
-	migrate("down", "1")
+	migrate("down", "2")
 	migrate("up")
-
-	broker := "tcp://" + containerEndpoint(t, "eclipse-mosquitto:2.0.22", "1883/tcp",
-		testcontainers.WithFiles(testcontainers.ContainerFile{
-			HostFilePath:      filepath.Join(root, "deploy/compose/mosquitto.conf"),
-			ContainerFilePath: "/mosquitto/config/mosquitto.conf", FileMode: 0644,
-		}),
-		testcontainers.WithWaitStrategy(wait.ForListeningPort("1883/tcp")),
-	)
+	broker := startMosquitto(t, root)
 
 	fleet, stopFleet := startApp(t, filepath.Join(binaries, "fleet-api"), "/healthz",
 		"DATABASE_URL="+database, "MQTT_URL=tcp://127.0.0.1:1",
@@ -180,6 +160,42 @@ func TestDeliverySurvivesFleetRestart(t *testing.T) {
 	// A completed assignment frees the vehicle for another delivery.
 	next := createDelivery(t, fleet)
 	requireStatus(t, fleet+"/deliveries/"+next.ID+"/assignments", `{"vehicle_id":"vehicle-01"}`, http.StatusCreated, nil)
+}
+
+func startPostgres(t *testing.T) string {
+	t.Helper()
+	password := uuid.NewString()
+	dbEndpoint := containerEndpoint(t, "postgres:17.11-alpine", "5432/tcp",
+		testcontainers.WithEnv(map[string]string{
+			"POSTGRES_USER": "eventstorm", "POSTGRES_DB": "eventstorm", "POSTGRES_PASSWORD": password,
+		}),
+		testcontainers.WithWaitStrategy(wait.ForLog("database system is ready to accept connections").WithOccurrence(2)),
+	)
+	database := (&url.URL{
+		Scheme: "postgres", User: url.UserPassword("eventstorm", password),
+		Host: dbEndpoint, Path: "/eventstorm", RawQuery: "sslmode=disable",
+	}).String()
+	return database
+}
+
+func migrateDatabase(t *testing.T, root, database string, operation ...string) {
+	t.Helper()
+	args := []string{"-path", "apps/fleet-api/migrations", "-database", database}
+	run(t, root, "migrate", append(args, operation...)...)
+}
+
+func startMosquitto(t *testing.T, root string) string {
+	t.Helper()
+
+	broker := "tcp://" + containerEndpoint(t, "eclipse-mosquitto:2.0.22", "1883/tcp",
+		testcontainers.WithFiles(testcontainers.ContainerFile{
+			HostFilePath:      filepath.Join(root, "deploy/compose/mosquitto.conf"),
+			ContainerFilePath: "/mosquitto/config/mosquitto.conf", FileMode: 0644,
+		}),
+		testcontainers.WithWaitStrategy(wait.ForListeningPort("1883/tcp")),
+	)
+
+	return broker
 }
 
 func containerEndpoint(t *testing.T, image, port string, options ...testcontainers.ContainerCustomizer) string {

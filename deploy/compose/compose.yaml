@@ -38,6 +38,88 @@ services:
       - ./apps/fleet-api/migrations:/migrations:ro
     command: ["-path", "/migrations", "-database", "postgres://eventstorm:${POSTGRES_PASSWORD}@postgres:5432/eventstorm?sslmode=disable", "up"]
 
+  redpanda:
+    image: docker.redpanda.com/redpandadata/redpanda:v26.2.5
+    command:
+      - redpanda
+      - start
+      - --mode=dev-container
+      - --smp=1
+      - --memory=768M
+      - --kafka-addr=internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr=internal://redpanda:9092,external://127.0.0.1:${KAFKA_PORT:-19092}
+      - --set
+      - redpanda.auto_create_topics_enabled=false
+    ports:
+      - "127.0.0.1:${KAFKA_PORT:-19092}:19092"
+    volumes:
+      - redpanda-data:/var/lib/redpanda/data
+    healthcheck:
+      test: ["CMD", "rpk", "cluster", "health", "--exit-when-healthy", "-X", "brokers=127.0.0.1:9092"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  streaming-topics:
+    image: docker.redpanda.com/redpandadata/redpanda:v26.2.5
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    command:
+      - topic
+      - create
+      - telemetry.raw.v1
+      - telemetry.processed.v1
+      - telemetry.dlq.v1
+      - vehicle.events.v1
+      - --if-not-exists
+      - --partitions=${KAFKA_TOPIC_PARTITIONS:-6}
+      - --replicas=${KAFKA_TOPIC_REPLICAS:-1}
+      - --topic-config=retention.ms=${KAFKA_TOPIC_RETENTION_MS:-604800000}
+      - -X
+      - brokers=redpanda:9092
+    entrypoint: ["rpk"]
+
+  mqtt-ingestor:
+    build:
+      context: .
+      dockerfile: deploy/docker/mqtt-ingestor.Dockerfile
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+      streaming-topics:
+        condition: service_completed_successfully
+    environment:
+      MQTT_URL: tcp://mosquitto:1883
+      KAFKA_BROKERS: redpanda:9092
+    ports:
+      - "127.0.0.1:${INGESTOR_PORT:-18082}:8082"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8082/readyz"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+
+  telemetry-processor:
+    build:
+      context: .
+      dockerfile: deploy/docker/telemetry-processor.Dockerfile
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      streaming-topics:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_URL: postgres://eventstorm:${POSTGRES_PASSWORD}@postgres:5432/eventstorm?sslmode=disable
+      KAFKA_BROKERS: redpanda:9092
+    ports:
+      - "127.0.0.1:${PROCESSOR_PORT:-18083}:8083"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8083/readyz"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+
   fleet-api:
     build:
       context: .
@@ -50,6 +132,7 @@ services:
     environment:
       DATABASE_URL: postgres://eventstorm:${POSTGRES_PASSWORD}@postgres:5432/eventstorm?sslmode=disable
       MQTT_URL: tcp://mosquitto:1883
+      KAFKA_BROKERS: redpanda:9092
       COMMAND_TTL: ${COMMAND_TTL:-10m}
     ports:
       - "127.0.0.1:${FLEET_PORT:-18080}:8080"
@@ -65,6 +148,8 @@ services:
       dockerfile: deploy/docker/vehicle-simulator.Dockerfile
     depends_on:
       mosquitto:
+        condition: service_healthy
+      mqtt-ingestor:
         condition: service_healthy
     environment:
       MQTT_URL: tcp://mosquitto:1883
@@ -85,3 +170,4 @@ services:
 volumes:
   postgres-data:
   mqtt-data:
+  redpanda-data:

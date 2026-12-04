@@ -58,3 +58,7 @@ UPDATE command_outbox SET published_at = now(), attempts = attempts + 1 WHERE id
 
 -- name: ScheduleRetry :exec
 UPDATE command_outbox SET next_attempt_at = $2, attempts = attempts + 1 WHERE id = $1;
+
+-- name: RecordVehicleEvent :exec
+INSERT INTO fleet_vehicle_events (event_id, vehicle_id, event_type, observed_at, payload)
+VALUES ($1, $2, $3, $4, $5) ON CONFLICT (event_id) DO NOTHING;
