@@ -5,3 +5,5 @@
 .aws
 .env
 bin
+
+.kind

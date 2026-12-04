@@ -4,7 +4,7 @@ SQLC_VERSION := v1.31.1
 MIGRATE_VERSION := v4.20.1
 COMPOSE := docker compose --project-directory . --env-file .env -f deploy/compose/compose.yaml
 
-.PHONY: test integration vet build generate generate-check tools dev-env up down logs demo migrate-up images
+.PHONY: test integration vet build generate generate-check tools dev-env up down logs demo migrate-up images kind-up kind-smoke kind-lint kind-down
 
 test:
 	go test ./...
@@ -21,6 +21,8 @@ build:
 tools:
 	go install github.com/sqlc-dev/sqlc/cmd/sqlc@$(SQLC_VERSION)
 	go install -tags postgres github.com/golang-migrate/migrate/v4/cmd/migrate@$(MIGRATE_VERSION)
+	go install sigs.k8s.io/kind@v0.33.0
+	# get helm: https://helm.sh/docs/intro/install
 
 generate:
 	sqlc generate
@@ -48,3 +50,16 @@ migrate-up: dev-env
 
 images: dev-env
 	$(COMPOSE) build fleet-api vehicle-simulator mqtt-ingestor telemetry-processor
+
+kind-up:
+	sh scripts/kind-up.sh $(HELM_ARGS)
+
+kind-smoke:
+	sh scripts/kind-smoke.sh
+
+kind-lint:
+	helm lint deploy/helm/eventstorm
+	helm template eventstorm deploy/helm/eventstorm --set networkPolicies.enabled=false >/dev/null
+
+kind-down:
+	kind delete cluster --name eventstorm --kubeconfig .kind/kubeconfig

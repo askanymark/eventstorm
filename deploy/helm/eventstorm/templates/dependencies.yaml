@@ -1,0 +1,160 @@
+{{- $dependencies := list
+  (dict "name" "postgres" "namespace" "eventstorm-data" "port" 5432 "uid" 70 "path" "/var/lib/postgresql/data" "values" .Values.postgres "cpuRequest" "100m" "cpuLimit" "1" "memoryRequest" "128Mi" "memoryLimit" "512Mi")
+  (dict "name" "mosquitto" "namespace" "eventstorm-streaming" "port" 1883 "uid" 1883 "path" "/mosquitto/data" "values" .Values.mosquitto "cpuRequest" "50m" "cpuLimit" "500m" "memoryRequest" "32Mi" "memoryLimit" "128Mi")
+  (dict "name" "redpanda" "namespace" "eventstorm-streaming" "port" 9092 "uid" 101 "path" "/var/lib/redpanda/data" "values" .Values.redpanda "cpuRequest" "500m" "cpuLimit" "2" "memoryRequest" "1Gi" "memoryLimit" "2Gi")
+}}
+{{- range $dependency := $dependencies }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $dependency.name }}
+  namespace: {{ $dependency.namespace }}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $dependency.name }}
+  namespace: {{ $dependency.namespace }}
+  labels:
+    {{- include "eventstorm.labels" $dependency.name | nindent 4 }}
+spec:
+  clusterIP: None
+  {{- if eq $dependency.name "redpanda" }}
+  publishNotReadyAddresses: true
+  {{- end }}
+  selector:
+    app.kubernetes.io/name: {{ $dependency.name }}
+  ports:
+    - name: client
+      port: {{ $dependency.port }}
+      targetPort: client
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $dependency.name }}
+  namespace: {{ $dependency.namespace }}
+  labels:
+    {{- include "eventstorm.labels" $dependency.name | nindent 4 }}
+spec:
+  serviceName: {{ $dependency.name }}
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $dependency.name }}
+  template:
+    metadata:
+      labels:
+        {{- include "eventstorm.labels" $dependency.name | nindent 8 }}
+      {{- if eq $dependency.name "mosquitto" }}
+      annotations:
+        eventstorm.io/config-checksum: {{ include "eventstorm.mosquittoConfig" $ | sha256sum | quote }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ $dependency.name }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: {{ $dependency.uid }}
+        runAsGroup: {{ $dependency.uid }}
+        fsGroup: {{ $dependency.uid }}
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      {{- if eq $dependency.name "mosquitto" }}
+      volumes:
+        - name: broker-config
+          configMap:
+            name: mosquitto
+      {{- end }}
+      containers:
+        - name: {{ $dependency.name }}
+          image: {{ $dependency.values.image | quote }}
+          imagePullPolicy: IfNotPresent
+          {{- if eq $dependency.name "postgres" }}
+          env:
+            - name: POSTGRES_USER
+              value: eventstorm
+            - name: POSTGRES_DB
+              value: eventstorm
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: eventstorm-postgres
+                  key: POSTGRES_PASSWORD
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          {{- else if eq $dependency.name "redpanda" }}
+          args:
+            - redpanda
+            - start
+            - --mode=dev-container
+            - --smp=1
+            - --memory=768M
+            - --kafka-addr=0.0.0.0:9092
+            - --advertise-kafka-addr={{ include "eventstorm.kafka" $ }}
+            - --set
+            - redpanda.auto_create_topics_enabled=false
+          {{- end }}
+          ports:
+            - name: client
+              containerPort: {{ $dependency.port }}
+          securityContext:
+            {{- include "eventstorm.containerSecurity" $ | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: {{ $dependency.path }}
+            {{- if eq $dependency.name "mosquitto" }}
+            - name: broker-config
+              mountPath: /mosquitto/config/mosquitto.conf
+              subPath: mosquitto.conf
+              readOnly: true
+            {{- end }}
+          startupProbe:
+            tcpSocket: {port: client}
+            periodSeconds: 2
+            failureThreshold: 45
+          readinessProbe:
+            {{- if eq $dependency.name "postgres" }}
+            exec:
+              command: [pg_isready, -h, 127.0.0.1, -U, eventstorm, -d, eventstorm]
+            {{- else if eq $dependency.name "redpanda" }}
+            exec:
+              command: [rpk, cluster, health, --exit-when-healthy, -X, "brokers=127.0.0.1:9092"]
+            {{- else }}
+            exec:
+              command: [mosquitto_pub, -h, 127.0.0.1, -q, "1", -t, eventstorm/health, -m, ping]
+            {{- end }}
+            periodSeconds: 3
+            timeoutSeconds: 3
+          livenessProbe:
+            tcpSocket: {port: client}
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: {{ $dependency.cpuRequest | quote }}
+              memory: {{ $dependency.memoryRequest | quote }}
+            limits:
+              cpu: {{ $dependency.cpuLimit | quote }}
+              memory: {{ $dependency.memoryLimit | quote }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: {{ $dependency.values.storage | quote }}
+{{- end }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mosquitto
+  namespace: eventstorm-streaming
+data:
+  mosquitto.conf: |
+    {{- include "eventstorm.mosquittoConfig" . | nindent 4 }}

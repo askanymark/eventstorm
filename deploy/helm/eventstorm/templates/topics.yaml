@@ -1,0 +1,49 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: streaming-topics
+  namespace: eventstorm-streaming
+automountServiceAccountToken: false
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: streaming-topics-{{ .Release.Revision }}
+  namespace: eventstorm-streaming
+  labels:
+    {{- include "eventstorm.labels" "streaming-topics" | nindent 4 }}
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 240
+  template:
+    metadata:
+      labels:
+        {{- include "eventstorm.labels" "streaming-topics" | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      serviceAccountName: streaming-topics
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: create-topics
+          image: {{ .Values.redpanda.image | quote }}
+          command: [sh, -ec]
+          args:
+            - |
+              until rpk cluster info -X "brokers=$BROKER"; do
+                sleep 2
+              done
+              exec rpk topic create telemetry.raw.v1 telemetry.processed.v1 telemetry.dlq.v1 vehicle.events.v1                 --if-not-exists --partitions {{ .Values.redpanda.partitions }} --replicas {{ .Values.redpanda.replicas }}                 --topic-config "retention.ms={{ .Values.redpanda.retentionMs }}" -X "brokers=$BROKER"
+          env:
+            - name: BROKER
+              value: {{ include "eventstorm.kafka" . | quote }}
+          securityContext:
+            {{- include "eventstorm.containerSecurity" . | nindent 12 }}
+          resources:
+            requests: {cpu: 25m, memory: 32Mi}
+            limits: {cpu: 250m, memory: 128Mi}

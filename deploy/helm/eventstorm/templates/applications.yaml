@@ -1,0 +1,106 @@
+{{- $apps := list
+  (dict "name" "fleet-api" "namespace" "eventstorm-fleet" "port" 8080 "replicas" 1 "migrate" true "mqtt" true "singleSession" true)
+  (dict "name" "mqtt-ingestor" "namespace" "eventstorm-streaming" "port" 8082 "replicas" 1 "mqtt" true "singleSession" true)
+  (dict "name" "telemetry-processor" "namespace" "eventstorm-processing" "port" 8083 "replicas" .Values.telemetryProcessor.replicas "migrate" true)
+}}
+{{- range $app := $apps }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $app.name }}
+  namespace: {{ $app.namespace }}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $app.name }}
+  namespace: {{ $app.namespace }}
+  labels:
+    {{- include "eventstorm.labels" $app.name | nindent 4 }}
+spec:
+  selector:
+    app.kubernetes.io/name: {{ $app.name }}
+  ports:
+    - name: http
+      port: {{ $app.port }}
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $app.name }}
+  namespace: {{ $app.namespace }}
+  labels:
+    {{- include "eventstorm.labels" $app.name | nindent 4 }}
+spec:
+  replicas: {{ $app.replicas }}
+  {{- if $app.singleSession }}
+  strategy:
+    type: Recreate
+  {{- end }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $app.name }}
+  template:
+    metadata:
+      labels:
+        {{- include "eventstorm.labels" $app.name | nindent 8 }}
+      {{- if eq $app.name "fleet-api" }}
+      annotations:
+        eventstorm.io/config-checksum: {{ $.Values.fleetAPI | toJson | sha256sum | quote }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ $app.name }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 20
+      securityContext:
+        {{- include "eventstorm.appPodSecurity" $ | nindent 8 }}
+      {{- if $app.migrate }}
+      initContainers:
+        {{- include "eventstorm.migrate" $ | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: {{ $app.name }}
+          image: eventstorm-{{ $app.name }}:{{ $.Values.appImageTag }}
+          imagePullPolicy: {{ $.Values.appImagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ $app.port }}
+          env:
+            - name: KAFKA_BROKERS
+              value: {{ include "eventstorm.kafka" $ | quote }}
+            {{- if $app.mqtt }}
+            - name: MQTT_URL
+              value: {{ include "eventstorm.mqtt" $ | quote }}
+            {{- end }}
+            {{- if $app.migrate }}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: eventstorm-postgres
+                  key: DATABASE_URL
+            {{- end }}
+            {{- if eq $app.name "fleet-api" }}
+            - name: COMMAND_TTL
+              valueFrom:
+                configMapKeyRef:
+                  name: fleet-api
+                  key: COMMAND_TTL
+            {{- end }}
+          securityContext:
+            readOnlyRootFilesystem: true
+            {{- include "eventstorm.containerSecurity" $ | nindent 12 }}
+          resources:
+            {{- toYaml $.Values.appResources | nindent 12 }}
+          {{- include "eventstorm.appProbes" $ | nindent 10 }}
+{{- end }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: fleet-api
+  namespace: eventstorm-fleet
+data:
+  COMMAND_TTL: {{ .Values.fleetAPI.commandTTL | quote }}

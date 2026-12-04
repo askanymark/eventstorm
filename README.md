@@ -27,6 +27,15 @@ Use `make logs` to follow the application logs and `make down` to stop the stack
 
 Export `FLEET_PORT`, `SIMULATOR_PORT`, `MQTT_PORT`, or `POSTGRES_PORT` before running Make to override a host port. Set `VEHICLE_ID`, `START_LATITUDE`, `START_LONGITUDE`, `SPEED_KPH`, `SIMULATION_TIME_SCALE`, or `TELEMETRY_INTERVAL` to configure the simulation. Set `DESTINATION_JSON` for the demo when using a different starting location. `COMMAND_TTL` defaults to 10 minutes.
 
+## Run on Kubernetes
+
+```sh
+make kind-up
+make kind-smoke
+```
+
+The Helm release starts three vehicle pods with stable IDs such as `vehicle-simulator-0`. The smoke test completes deliveries on two vehicles and checks identity after pod replacement. See the [kind runbook](docs/runbooks/kind.md) for tool versions, configuration, and port-forward commands.
+
 ## Use the API
 
 | Request | Body or response |
@@ -65,6 +74,6 @@ After changing PostgreSQL migrations or named SQL queries, run `make generate` a
 
 1. **Foundation** — REST assignment, PostgreSQL outbox, and an MQTT delivery workflow.
 2. **Durable event streaming** — Redpanda, MQTT ingestion, and a telemetry processor with deduplication, offset management, and a dead-letter topic.
-3. **Kubernetes** — kind and Helm, with a StatefulSet for stable simulator identities.
+3. **Kubernetes** — a working kind and Helm deployment with multiple simulator pods and stable identities.
 4. **Civo and GitOps** — Terraform, Argo CD, and container image publishing.
 5. **Scaling and resilience** — consumer lag autoscaling, load testing, and measured failure experiments.

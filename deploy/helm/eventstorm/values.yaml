@@ -1,0 +1,40 @@
+appImageTag: kind
+appImagePullPolicy: Never
+
+networkPolicies:
+  enabled: true
+
+postgres:
+  image: postgres:17.11-alpine
+  storage: 2Gi
+mosquitto:
+  image: eclipse-mosquitto:2.0.22
+  storage: 1Gi
+redpanda:
+  image: docker.redpanda.com/redpandadata/redpanda:v26.2.5
+  storage: 4Gi
+  partitions: 6
+  replicas: 1
+  retentionMs: "604800000"
+
+vehicleSimulator:
+  replicas: 3
+  startLatitude: "51.5074"
+  startLongitude: "-0.1278"
+  speedKPH: "90"
+  timeScale: "1"
+  telemetryInterval: 1s
+
+fleetAPI:
+  commandTTL: 10m
+
+telemetryProcessor:
+  replicas: 1
+
+appResources:
+  requests:
+    cpu: 50m
+    memory: 48Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi

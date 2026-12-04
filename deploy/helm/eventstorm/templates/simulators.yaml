@@ -1,0 +1,97 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: vehicle-simulator
+  namespace: eventstorm-devices
+data:
+  MQTT_URL: {{ include "eventstorm.mqtt" . | quote }}
+  START_LATITUDE: {{ .Values.vehicleSimulator.startLatitude | quote }}
+  START_LONGITUDE: {{ .Values.vehicleSimulator.startLongitude | quote }}
+  SPEED_KPH: {{ .Values.vehicleSimulator.speedKPH | quote }}
+  SIMULATION_TIME_SCALE: {{ .Values.vehicleSimulator.timeScale | quote }}
+  TELEMETRY_INTERVAL: {{ .Values.vehicleSimulator.telemetryInterval | quote }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vehicle-simulator
+  namespace: eventstorm-devices
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vehicle-simulator
+  namespace: eventstorm-devices
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: vehicle-simulator
+  ports:
+    - name: http
+      port: 8081
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: vehicle-simulator
+  namespace: eventstorm-devices
+  labels:
+    {{- include "eventstorm.labels" "vehicle-simulator" | nindent 4 }}
+spec:
+  serviceName: vehicle-simulator
+  replicas: {{ .Values.vehicleSimulator.replicas }}
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: vehicle-simulator
+  template:
+    metadata:
+      labels:
+        {{- include "eventstorm.labels" "vehicle-simulator" | nindent 8 }}
+      annotations:
+        eventstorm.io/config-checksum: {{ (omit .Values.vehicleSimulator "replicas") | toJson | sha256sum | quote }}
+    spec:
+      serviceAccountName: vehicle-simulator
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 20
+      securityContext:
+        {{- include "eventstorm.appPodSecurity" . | nindent 8 }}
+      initContainers:
+        - name: wait-for-ingestor
+          image: eventstorm-vehicle-simulator:{{ .Values.appImageTag }}
+          imagePullPolicy: {{ .Values.appImagePullPolicy }}
+          command: [sh, -ec]
+          args:
+            - |
+              until wget -q -T 2 -O /dev/null http://mqtt-ingestor.eventstorm-streaming.svc.cluster.local:8082/readyz; do
+                sleep 2
+              done
+          resources:
+            requests: {cpu: 10m, memory: 12Mi}
+            limits: {cpu: 100m, memory: 32Mi}
+          securityContext:
+            readOnlyRootFilesystem: true
+            {{- include "eventstorm.containerSecurity" . | nindent 12 }}
+      containers:
+        - name: vehicle-simulator
+          image: eventstorm-vehicle-simulator:{{ .Values.appImageTag }}
+          imagePullPolicy: {{ .Values.appImagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8081
+          envFrom:
+            - configMapRef:
+                name: vehicle-simulator
+          env:
+            - name: VEHICLE_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+          securityContext:
+            readOnlyRootFilesystem: true
+            {{- include "eventstorm.containerSecurity" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.appResources | nindent 12 }}
+          {{- include "eventstorm.appProbes" . | nindent 10 }}
