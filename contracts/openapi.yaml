@@ -1,0 +1,233 @@
+openapi: 3.1.0
+info:
+  title: EventStorm Fleet API
+  version: 0.1.0
+servers:
+  - url: http://127.0.0.1:18080
+paths:
+  /vehicles:
+    post:
+      operationId: registerVehicle
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Vehicle'
+      responses:
+        '201':
+          description: Vehicle registered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Vehicle'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /deliveries:
+    post:
+      operationId: createDelivery
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [destination]
+              properties:
+                destination:
+                  $ref: '#/components/schemas/Position'
+      responses:
+        '201':
+          description: Pending delivery created
+          headers:
+            Location:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Delivery'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /deliveries/{deliveryId}:
+    parameters:
+      - $ref: '#/components/parameters/DeliveryId'
+    get:
+      operationId: getDelivery
+      responses:
+        '200':
+          description: Authoritative delivery and latest assignment state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Delivery'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /deliveries/{deliveryId}/assignments:
+    parameters:
+      - $ref: '#/components/parameters/DeliveryId'
+    post:
+      operationId: assignDelivery
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [vehicle_id]
+              properties:
+                vehicle_id:
+                  $ref: '#/components/schemas/VehicleId'
+      responses:
+        '201':
+          description: Assignment and outbox command committed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Assignment'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /healthz:
+    get:
+      operationId: health
+      responses:
+        '200':
+          description: HTTP server is running
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { const: ok }
+  /readyz:
+    get:
+      operationId: readiness
+      responses:
+        '200':
+          description: PostgreSQL and the MQTT subscription are available
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { const: ready }
+        '503':
+          description: A dependency is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  parameters:
+    DeliveryId:
+      name: deliveryId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Id'
+  responses:
+    BadRequest:
+      description: Invalid request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Delivery or vehicle does not exist
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: Vehicle already registered, vehicle busy, or delivery ineligible for assignment
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    InternalError:
+      description: Request failed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Id:
+      type: string
+      format: uuid
+      pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+      not:
+        const: '00000000-0000-0000-0000-000000000000'
+    VehicleId:
+      type: string
+      pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$'
+    Vehicle:
+      type: object
+      additionalProperties: false
+      required: [id]
+      properties:
+        id:
+          $ref: '#/components/schemas/VehicleId'
+    Position:
+      type: object
+      additionalProperties: false
+      required: [latitude, longitude]
+      properties:
+        latitude: { type: number, minimum: -90, maximum: 90 }
+        longitude: { type: number, minimum: -180, maximum: 180 }
+    Delivery:
+      type: object
+      required: [id, destination, state]
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        destination:
+          $ref: '#/components/schemas/Position'
+        state:
+          enum: [PENDING, ASSIGNED, IN_PROGRESS, COMPLETED]
+        assignment:
+          $ref: '#/components/schemas/Assignment'
+    Assignment:
+      type: object
+      required: [id, vehicle_id, command_id, publication_status, command_expires_at]
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        vehicle_id:
+          $ref: '#/components/schemas/VehicleId'
+        command_id:
+          $ref: '#/components/schemas/Id'
+        publication_status:
+          enum: [PENDING, PUBLISHED, EXPIRED]
+        command_expires_at:
+          type: string
+          format: date-time
+        execution_status:
+          enum: [ACCEPTED, EXECUTING, COMPLETED, REJECTED, FAILED]
+        failure_reason:
+          type: string
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string

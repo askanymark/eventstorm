@@ -1,0 +1,87 @@
+name: eventstorm
+services:
+  postgres:
+    image: postgres:17.11-alpine
+    environment:
+      POSTGRES_USER: eventstorm
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run make dev-env first}
+      POSTGRES_DB: eventstorm
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-15432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U eventstorm -d eventstorm -h 127.0.0.1"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  mosquitto:
+    image: eclipse-mosquitto:2.0.22
+    ports:
+      - "127.0.0.1:${MQTT_PORT:-11883}:1883"
+    volumes:
+      - ./deploy/compose/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - mqtt-data:/mosquitto/data
+    healthcheck:
+      test: ["CMD", "mosquitto_pub", "-h", "127.0.0.1", "-q", "1", "-t", "eventstorm/health", "-m", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  migrate:
+    image: migrate/migrate:v4.20.1
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./apps/fleet-api/migrations:/migrations:ro
+    command: ["-path", "/migrations", "-database", "postgres://eventstorm:${POSTGRES_PASSWORD}@postgres:5432/eventstorm?sslmode=disable", "up"]
+
+  fleet-api:
+    build:
+      context: .
+      dockerfile: deploy/docker/fleet-api.Dockerfile
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      mosquitto:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://eventstorm:${POSTGRES_PASSWORD}@postgres:5432/eventstorm?sslmode=disable
+      MQTT_URL: tcp://mosquitto:1883
+      COMMAND_TTL: ${COMMAND_TTL:-10m}
+    ports:
+      - "127.0.0.1:${FLEET_PORT:-18080}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/readyz"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  vehicle-simulator:
+    build:
+      context: .
+      dockerfile: deploy/docker/vehicle-simulator.Dockerfile
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+    environment:
+      MQTT_URL: tcp://mosquitto:1883
+      VEHICLE_ID: ${VEHICLE_ID:-vehicle-01}
+      START_LATITUDE: ${START_LATITUDE:-51.5074}
+      START_LONGITUDE: ${START_LONGITUDE:--0.1278}
+      SPEED_KPH: ${SPEED_KPH:-90}
+      SIMULATION_TIME_SCALE: ${SIMULATION_TIME_SCALE:-1}
+      TELEMETRY_INTERVAL: ${TELEMETRY_INTERVAL:-1s}
+    ports:
+      - "127.0.0.1:${SIMULATOR_PORT:-18081}:8081"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/readyz"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+volumes:
+  postgres-data:
+  mqtt-data:

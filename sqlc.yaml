@@ -1,0 +1,10 @@
+version: "2"
+sql:
+  - engine: postgresql
+    schema: apps/fleet-api/migrations
+    queries: apps/fleet-api/internal/infrastructure/postgres/queries.sql
+    gen:
+      go:
+        package: db
+        out: apps/fleet-api/internal/infrastructure/postgres/db
+        sql_package: pgx/v5

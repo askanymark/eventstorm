@@ -1,0 +1,50 @@
+.DEFAULT_GOAL := test
+
+SQLC_VERSION := v1.31.1
+MIGRATE_VERSION := v4.20.1
+COMPOSE := docker compose --project-directory . --env-file .env -f deploy/compose/compose.yaml
+
+.PHONY: test integration vet build generate generate-check tools dev-env up down logs demo migrate-up images
+
+test:
+	go test ./...
+
+integration:
+	go test -tags=integration -count=1 -timeout=10m ./tests/integration
+
+vet:
+	go vet ./...
+
+build:
+	go build ./...
+
+tools:
+	go install github.com/sqlc-dev/sqlc/cmd/sqlc@$(SQLC_VERSION)
+	go install -tags postgres github.com/golang-migrate/migrate/v4/cmd/migrate@$(MIGRATE_VERSION)
+
+generate:
+	sqlc generate
+
+generate-check:
+	sqlc diff
+
+dev-env:
+	sh scripts/dev-env.sh
+
+up: dev-env
+	$(COMPOSE) up --detach --build --wait --wait-timeout 60
+
+down: dev-env
+	$(COMPOSE) down
+
+logs: dev-env
+	$(COMPOSE) logs -f fleet-api vehicle-simulator
+
+demo: dev-env
+	sh scripts/demo.sh
+
+migrate-up: dev-env
+	$(COMPOSE) run --rm migrate
+
+images: dev-env
+	$(COMPOSE) build fleet-api vehicle-simulator

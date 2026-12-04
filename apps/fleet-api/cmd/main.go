@@ -1,0 +1,117 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"eventstorm/apps/fleet-api/internal/application"
+	"eventstorm/apps/fleet-api/internal/domain"
+	"eventstorm/apps/fleet-api/internal/infrastructure/postgres"
+	"eventstorm/apps/fleet-api/internal/transport"
+	"eventstorm/contracts"
+	"eventstorm/internal/mqttbus"
+	"eventstorm/internal/runtimeconfig"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/sync/errgroup"
+)
+
+func main() {
+	logger := runtimeconfig.Logger()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx, logger); err != nil {
+		logger.Error("fleet API stopped", "error", err)
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context, logger *slog.Logger) error {
+	ttl, err := runtimeconfig.Duration("COMMAND_TTL", 10*time.Minute)
+	if err != nil {
+		return err
+	}
+	databaseURL := runtimeconfig.String("DATABASE_URL", "")
+	if databaseURL == "" {
+		return errors.New("DATABASE_URL is required")
+	}
+	pool, err := pgxpool.New(ctx, databaseURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	store := postgres.New(pool)
+
+	bus := &mqttbus.Client{
+		Broker:       runtimeconfig.String("MQTT_URL", "tcp://127.0.0.1:1883"),
+		ID:           runtimeconfig.String("MQTT_CLIENT_ID", "eventstorm-fleet"),
+		Subscription: contracts.Topic("+", "acks"), Logger: logger,
+	}
+	api := transport.API{
+		Fleet: application.Fleet{Store: store, CommandTTL: ttl}, Logger: logger,
+		Ready: func(ctx context.Context) error {
+			if !bus.Ready() {
+				return mqttbus.ErrDisconnected
+			}
+			return pool.Ping(ctx)
+		},
+	}
+
+	group, ctx := errgroup.WithContext(ctx)
+	group.Go(func() error {
+		bus.Run(ctx, func(ctx context.Context, topic string, data []byte) error {
+			var result contracts.Result
+			if len(data) > 16<<10 || contracts.Decode(data, &result) != nil || result.Validate() != nil ||
+				topic != contracts.Topic(result.VehicleID, "acks") {
+				logger.Warn("discarded invalid vehicle result", "topic", topic)
+				return nil
+			}
+			err := store.ApplyResult(ctx, result)
+			if errors.Is(err, domain.ErrNotFound) {
+				logger.Warn("discarded unmatched vehicle result", "command_id", result.CommandID, "vehicle_id", result.VehicleID)
+				return nil
+			}
+			return err
+		})
+		return nil
+	})
+	group.Go(func() error {
+		dispatch(ctx, store, bus, logger)
+		return nil
+	})
+	group.Go(func() error {
+		return runtimeconfig.Serve(ctx, runtimeconfig.String("HTTP_ADDR", ":8080"), api.Handler())
+	})
+	return group.Wait()
+}
+
+func dispatch(ctx context.Context, store *postgres.Store, bus *mqttbus.Client, logger *slog.Logger) {
+	ticker := time.NewTicker(200 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		for ctx.Err() == nil && bus.Ready() {
+			attempt, cancel := context.WithTimeout(ctx, 6*time.Second)
+			claimed, err := store.DispatchOne(attempt, func(ctx context.Context, vehicleID string, payload []byte) error {
+				return bus.Publish(ctx, contracts.Topic(vehicleID, "commands"), 1, payload)
+			})
+			cancel()
+			if err != nil {
+				logger.Warn("outbox dispatch attempt ended", "error", err)
+				break
+			}
+			if !claimed {
+				break
+			}
+		}
+	}
+}
