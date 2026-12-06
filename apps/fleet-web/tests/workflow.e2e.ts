@@ -3,21 +3,26 @@ import type { Snapshot } from '../src/api/client';
 
 test('register, dispatch, track movement, complete, and recover after browser reconnect', async ({ page, request, context }) => {
   const id = process.env.E2E_VEHICLE_ID ?? 'vehicle-01';
+  let registered = false;
   await expect.poll(async () => {
     const response = await request.get('/api/console');
     if (!response.ok()) return false;
     const initial: Snapshot = await response.json();
-    return initial.discovered_vehicle_ids.includes(id) || initial.vehicles.some(vehicle => vehicle.id === id && !!vehicle.telemetry);
+    const vehicle = initial.vehicles.find(vehicle => vehicle.id === id);
+    registered = vehicle !== undefined;
+    return registered ? !!vehicle?.telemetry : initial.discovered_vehicle_ids.includes(id);
   }, { timeout: 20_000 }).toBe(true);
 
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Fleet operations' })).toBeVisible();
   await expect(page.getByText('Live updates', { exact: true })).toBeVisible();
-  const row = page.locator('.vehicle-row').filter({ hasText: id });
-  if (!(await row.count())) {
+  const row = page.locator('.vehicle-row').filter({ has: page.getByText(id, { exact: true }) });
+  if (!registered) {
     await page.getByRole('button', { name: 'Register a vehicle' }).click();
-    await page.getByRole('textbox', { name: 'Vehicle ID' }).fill(id);
-    await page.getByRole('dialog').getByRole('button', { name: 'Register vehicle', exact: true }).click();
+    const registration = page.getByRole('dialog', { name: 'Register vehicle' });
+    await expect(registration).toBeVisible();
+    await registration.getByRole('combobox', { name: 'Vehicle ID', exact: true }).fill(id);
+    await registration.getByRole('button', { name: 'Register vehicle', exact: true }).click();
   }
 
   await expect(row).toBeVisible();
