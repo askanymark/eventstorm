@@ -8,7 +8,14 @@ automountServiceAccountToken: false
 apiVersion: batch/v1
 kind: Job
 metadata:
+  {{- if .Values.gitops }}
+  name: streaming-topics-sync
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+  {{- else }}
   name: streaming-topics-{{ .Release.Revision }}
+  {{- end }}
   namespace: eventstorm-streaming
   labels:
     {{- include "eventstorm.labels" "streaming-topics" | nindent 4 }}

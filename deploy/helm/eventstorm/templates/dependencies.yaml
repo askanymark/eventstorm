@@ -34,6 +34,10 @@ spec:
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
+  {{- if $.Values.gitops }}
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=confirm,Delete=confirm
+  {{- end }}
   name: {{ $dependency.name }}
   namespace: {{ $dependency.namespace }}
   labels:
@@ -144,6 +148,9 @@ spec:
     - metadata:
         name: data
       spec:
+        {{- with $dependency.values.storageClass }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
         accessModes: [ReadWriteOnce]
         resources:
           requests:

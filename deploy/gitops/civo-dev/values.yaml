@@ -1,0 +1,24 @@
+gitops: true
+appImagePullPolicy: IfNotPresent
+appImagePullSecret: eventstorm-ghcr
+
+vehicleSimulator:
+  replicas: 10
+
+postgres:
+  storageClass: civo-volume
+mosquitto:
+  storageClass: civo-volume
+redpanda:
+  storageClass: civo-volume
+
+consoleAccess:
+  enabled: true
+  host: eventstorm.askanymark.io
+  issuerURL: "https://dev-i40dwi0r3xbt0q70.uk.auth0.com/"
+  groupsClaim: "https://eventstorm.askanymark.io/roles"
+  scope: "openid profile email"
+
+consoleIngress:
+  enabled: false
+  acmeEmail: ""

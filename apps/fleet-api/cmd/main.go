@@ -54,9 +54,16 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		ID:           runtimeconfig.String("MQTT_CLIENT_ID", "eventstorm-fleet"),
 		Subscription: contracts.Topic("+", "acks"), Logger: logger,
 	}
+	var access *transport.Access
+	if origin, enabled := os.LookupEnv("CONSOLE_PUBLIC_ORIGIN"); enabled {
+		access, err = transport.NewAccess(origin, os.Getenv("CONSOLE_DEMO_GROUP"), os.Getenv("CONSOLE_OPERATOR_GROUP"), os.Getenv("CONSOLE_SIMULATION_GROUP"))
+		if err != nil {
+			return err
+		}
+	}
 	events := transport.NewEventStream()
 	api := transport.API{
-		Events: events, Snapshot: store.ConsoleSnapshot,
+		Access: access, Events: events, Snapshot: store.ConsoleSnapshot,
 		Fleet: application.Fleet{Store: store, CommandTTL: ttl}, Logger: logger,
 		Ready: func(ctx context.Context) error {
 			if !bus.Ready() {

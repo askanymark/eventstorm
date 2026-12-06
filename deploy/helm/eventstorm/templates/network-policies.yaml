@@ -79,3 +79,68 @@ spec:
         - {port: {{ $flow.port }}, protocol: TCP}
 {{- end }}
 {{- end }}
+{{- if .Values.consoleAccess.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: console-oidc-egress
+  namespace: eventstorm-fleet
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: fleet-web
+  policyTypes: [Egress]
+  egress:
+    - ports:
+        - port: 443
+          protocol: TCP
+{{- end }}
+{{- if .Values.consoleIngress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: traefik-to-console
+  namespace: eventstorm-fleet
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: fleet-web
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.consoleIngress.namespace | quote }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+      ports:
+        - port: 8080
+          protocol: TCP
+{{- if .Values.consoleIngress.issueCertificate }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: traefik-to-acme-solver
+  namespace: eventstorm-fleet
+spec:
+  podSelector:
+    matchLabels:
+      eventstorm.io/acme-solver: "true"
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.consoleIngress.namespace | quote }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+      ports:
+        - port: 8089
+          protocol: TCP
+{{- end }}
+{{- end }}

@@ -44,6 +44,7 @@ spec:
       annotations:
         eventstorm.io/config-checksum: {{ .Values.fleetWeb | toJson | sha256sum | quote }}
     spec:
+      {{- include "eventstorm.pullSecret" . | nindent 6 }}
       serviceAccountName: fleet-web
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 20
@@ -56,12 +57,14 @@ spec:
           type: RuntimeDefault
       containers:
         - name: fleet-web
-          image: eventstorm-fleet-web:{{ .Values.appImageTag }}
+          image: {{ include "eventstorm.image" (dict "root" . "name" "fleet-web") }}
           imagePullPolicy: {{ .Values.appImagePullPolicy }}
           ports:
             - name: http
               containerPort: 8080
           env:
+            - name: EVENTSTORM_SECURE_CONSOLE
+              value: {{ .Values.consoleAccess.enabled | quote }}
             - name: FLEET_API_ORIGIN
               value: http://fleet-api.eventstorm-fleet.svc.cluster.local:8080
           volumeMounts:
@@ -87,7 +90,60 @@ spec:
           livenessProbe:
             httpGet: {path: /healthz, port: http}
             periodSeconds: 10
+        {{- with .Values.consoleAccess }}
+        {{- if .enabled }}
+        - name: oauth2-proxy
+          image: {{ .oauthProxyImage | quote }}
+          args:
+            - --provider=oidc
+            - {{ printf "--oidc-issuer-url=%s" (required "consoleAccess.issuerURL is required" .issuerURL) | quote }}
+            - {{ printf "--redirect-url=%s/oauth2/callback" (include "eventstorm.consoleOrigin" $) | quote }}
+            - {{ printf "--oidc-groups-claim=%s" .groupsClaim | quote }}
+            {{- with .scope }}
+            - {{ printf "--scope=%s" . | quote }}
+            {{- end }}
+            - {{ printf "--allowed-group=%s" .demoGroup | quote }}
+            - {{ printf "--allowed-group=%s" .operatorGroup | quote }}
+            - {{ printf "--allowed-group=%s" .simulationGroup | quote }}
+            - --email-domain=*
+            - --http-address=127.0.0.1:4180
+            - --upstream=static://202
+            - --reverse-proxy=true
+            - --set-xauthrequest=true
+            - --skip-provider-button=true
+            - --code-challenge-method=S256
+            - --cookie-name=__Host-eventstorm
+            - --cookie-secure=true
+            - --cookie-samesite=lax
+            - --cookie-expire=1h
+            - --session-cookie-minimal=true
+            - --request-logging=false
+            {{- if .providerCASecret }}
+            - --provider-ca-file=/etc/eventstorm/oidc/ca.crt
+          volumeMounts:
+            - name: provider-ca
+              mountPath: /etc/eventstorm/oidc
+              readOnly: true
+            {{- end }}
+          envFrom:
+            - secretRef:
+                name: {{ .secretName | quote }}
+          securityContext:
+            runAsUser: 65532
+            runAsGroup: 65532
+            readOnlyRootFilesystem: true
+            {{- include "eventstorm.containerSecurity" $ | nindent 12 }}
+          resources:
+            requests: {cpu: 25m, memory: 32Mi}
+            limits: {cpu: 250m, memory: 128Mi}
+        {{- end }}
+        {{- end }}
       volumes:
+        {{- if and .Values.consoleAccess.enabled .Values.consoleAccess.providerCASecret }}
+        - name: provider-ca
+          secret:
+            secretName: {{ .Values.consoleAccess.providerCASecret | quote }}
+        {{- end }}
         - name: tmp
           emptyDir: {}
         - name: runtime-config

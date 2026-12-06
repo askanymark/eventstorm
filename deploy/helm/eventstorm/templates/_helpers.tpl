@@ -27,7 +27,7 @@ redpanda-0.redpanda.eventstorm-streaming.svc.cluster.local:9092
 
 {{- define "eventstorm.migrate" -}}
 - name: migrate-db
-  image: eventstorm-migrate:{{ .Values.appImageTag }}
+  image: {{ include "eventstorm.image" (dict "root" . "name" "migrate") }}
   imagePullPolicy: {{ .Values.appImagePullPolicy }}
   args: [up]
   env:
@@ -65,4 +65,29 @@ persistence true
 persistence_location /mosquitto/data/
 autosave_interval 5
 max_packet_size 16384
+{{- end -}}
+
+{{- define "eventstorm.image" -}}
+{{- $root := .root -}}
+{{- if or $root.Values.appImagePullSecret $root.Values.gitops -}}
+{{- $image := required (printf "appImages.%s is required for GitOps and private image pulls" .name) (index $root.Values.appImages .name) -}}
+{{- if not (regexMatch "^ghcr\\.io/[a-z0-9_./-]+@sha256:[a-f0-9]{64}$" $image) -}}
+{{- fail (printf "appImages.%s must be a GHCR digest reference" .name) -}}
+{{- end -}}
+{{- $image | quote -}}
+{{- else -}}
+{{- printf "eventstorm-%s:%s" .name $root.Values.appImageTag | quote -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "eventstorm.pullSecret" -}}
+{{- with .Values.appImagePullSecret }}
+imagePullSecrets:
+  - name: {{ . | quote }}
+{{- end }}
+{{- end -}}
+
+{{- define "eventstorm.consoleOrigin" -}}
+{{- $host := required "consoleAccess.host is required" .Values.consoleAccess.host -}}
+{{- default (printf "https://%s" $host) .Values.consoleAccess.publicOrigin -}}
 {{- end -}}

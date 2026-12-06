@@ -48,3 +48,24 @@ jobs:
         working-directory: apps/fleet-web
       - run: make up
       - run: make web-e2e
+
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: [verify, fleet-web]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Publish the release and record matching digests
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: sh scripts/publish-images.sh "${RUNNER_TEMP}/images.yaml"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: civo-dev-images
+          path: ${{ runner.temp }}/images.yaml
+          if-no-files-found: error
+          overwrite: true

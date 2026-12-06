@@ -15,6 +15,7 @@ import (
 )
 
 type API struct {
+	Access   *Access
 	Snapshot func(context.Context) ([]byte, error)
 	Events   *EventStream
 	Fleet    application.Fleet
@@ -24,11 +25,11 @@ type API struct {
 
 func (api API) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /console", api.console)
-	mux.HandleFunc("POST /vehicles", api.register)
-	mux.HandleFunc("POST /deliveries", api.create)
-	mux.HandleFunc("POST /deliveries/{deliveryId}/assignments", api.assign)
-	mux.HandleFunc("GET /deliveries/{deliveryId}", api.get)
+	mux.HandleFunc("GET /console", api.Access.require(demo, api.console))
+	mux.HandleFunc("POST /vehicles", api.Access.require(simulationOperator, api.register))
+	mux.HandleFunc("POST /deliveries", api.Access.require(operator, api.create))
+	mux.HandleFunc("POST /deliveries/{deliveryId}/assignments", api.Access.require(operator, api.assign))
+	mux.HandleFunc("GET /deliveries/{deliveryId}", api.Access.require(demo, api.get))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
@@ -42,7 +43,7 @@ func (api API) Handler() http.Handler {
 		reply(w, http.StatusOK, map[string]string{"status": "ready"})
 	})
 	outer := http.NewServeMux()
-	outer.HandleFunc("GET /events", api.Events.ServeHTTP)
+	outer.HandleFunc("GET /events", api.Access.stream(api.Events.ServeHTTP))
 	outer.HandleFunc("GET /metrics", api.Events.Metrics)
 	outer.Handle("/", http.TimeoutHandler(mux, 5*time.Second, "{\"error\":\"request timed out\"}\n"))
 	return outer

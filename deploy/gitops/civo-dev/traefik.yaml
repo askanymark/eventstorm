@@ -1,0 +1,15 @@
+ingressClass:
+  isDefaultClass: false
+api:
+  dashboard: false
+providers:
+  kubernetesCRD:
+    enabled: false
+  kubernetesIngress:
+    namespaces:
+      - eventstorm-fleet
+ports:
+  websecure:
+    transport:
+      respondingTimeouts:
+        writeTimeout: 0s

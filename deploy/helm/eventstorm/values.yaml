@@ -44,3 +44,31 @@ fleetWeb:
   latitude: 51.5074
   longitude: -0.1278
   region: London, UK
+
+appImages: {}
+appImagePullSecret: ""
+
+consoleAccess:
+  enabled: false
+  host: ""
+  issuerURL: ""
+  publicOrigin: ""
+  providerCASecret: ""
+  groupsClaim: groups
+  scope: ""
+  demoGroup: eventstorm-demo
+  operatorGroup: eventstorm-operator
+  simulationGroup: eventstorm-simulation
+  secretName: eventstorm-console-oidc
+  oauthProxyImage: quay.io/oauth2-proxy/oauth2-proxy:v7.15.1
+
+consoleIngress:
+  enabled: false
+  namespace: traefik
+  issueCertificate: true
+  tlsSecretName: fleet-console-tls
+  issuerName: eventstorm-letsencrypt
+  acmeEmail: ""
+  acmeServer: https://acme-v02.api.letsencrypt.org/directory
+
+gitops: false

@@ -1,0 +1,42 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: eventstorm
+  namespace: argocd
+spec:
+  sourceRepos:
+    - https://github.com/askanymark/eventstorm.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: eventstorm-*
+  namespaceResourceBlacklist:
+    - group: rbac.authorization.k8s.io
+      kind: '*'
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: eventstorm-civo-dev
+  namespace: argocd
+spec:
+  project: eventstorm
+  source:
+    repoURL: https://github.com/askanymark/eventstorm.git
+    targetRevision: master
+    path: deploy/helm/eventstorm
+    helm:
+      releaseName: eventstorm
+      valueFiles:
+        - ../../gitops/civo-dev/values.yaml
+        - ../../gitops/civo-dev/images.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: eventstorm-fleet
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - PruneLast=true
+    retry:
+      limit: 5

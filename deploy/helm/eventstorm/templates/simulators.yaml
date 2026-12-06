@@ -53,6 +53,7 @@ spec:
       annotations:
         eventstorm.io/config-checksum: {{ (omit .Values.vehicleSimulator "replicas") | toJson | sha256sum | quote }}
     spec:
+      {{- include "eventstorm.pullSecret" . | nindent 6 }}
       serviceAccountName: vehicle-simulator
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 20
@@ -60,7 +61,7 @@ spec:
         {{- include "eventstorm.appPodSecurity" . | nindent 8 }}
       initContainers:
         - name: wait-for-ingestor
-          image: eventstorm-vehicle-simulator:{{ .Values.appImageTag }}
+          image: {{ include "eventstorm.image" (dict "root" . "name" "vehicle-simulator") }}
           imagePullPolicy: {{ .Values.appImagePullPolicy }}
           command: [sh, -ec]
           args:
@@ -76,7 +77,7 @@ spec:
             {{- include "eventstorm.containerSecurity" . | nindent 12 }}
       containers:
         - name: vehicle-simulator
-          image: eventstorm-vehicle-simulator:{{ .Values.appImageTag }}
+          image: {{ include "eventstorm.image" (dict "root" . "name" "vehicle-simulator") }}
           imagePullPolicy: {{ .Values.appImagePullPolicy }}
           ports:
             - name: http

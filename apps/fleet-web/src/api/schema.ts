@@ -11,6 +11,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** @description Civo console role required: demo, fleet operator, or simulation operator. */
         get: operations["getConsoleSnapshot"];
         put?: never;
         post?: never;
@@ -27,6 +28,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** @description Civo console role required: demo, fleet operator, or simulation operator. */
         get: operations["streamConsoleEvents"];
         put?: never;
         post?: never;
@@ -45,6 +47,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** @description Civo console role required: simulation operator. */
         post: operations["registerVehicle"];
         delete?: never;
         options?: never;
@@ -61,6 +64,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** @description Civo console role required: fleet operator or simulation operator. */
         post: operations["createDelivery"];
         delete?: never;
         options?: never;
@@ -77,6 +81,7 @@ export interface paths {
             };
             cookie?: never;
         };
+        /** @description Civo console role required: demo, fleet operator, or simulation operator. */
         get: operations["getDelivery"];
         put?: never;
         post?: never;
@@ -97,6 +102,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** @description Civo console role required: fleet operator or simulation operator. */
         post: operations["assignDelivery"];
         delete?: never;
         options?: never;
@@ -294,6 +300,20 @@ export interface operations {
                     "application/json": components["schemas"]["ConsoleSnapshot"];
                 };
             };
+            /** @description Console sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Console access denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             500: components["responses"]["InternalError"];
         };
     };
@@ -314,6 +334,20 @@ export interface operations {
                 content: {
                     "text/event-stream": string;
                 };
+            };
+            /** @description Console sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Console access denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Realtime connection limit reached */
             503: {
@@ -347,7 +381,28 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            /** @description Console sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Console access denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             409: components["responses"]["Conflict"];
+            /** @description Console write rate exceeded */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             500: components["responses"]["InternalError"];
         };
     };
@@ -378,6 +433,27 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            /** @description Console sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Console access denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Console write rate exceeded */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             500: components["responses"]["InternalError"];
         };
     };
@@ -402,6 +478,20 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            /** @description Console sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Console access denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalError"];
         };
@@ -433,8 +523,29 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            /** @description Console sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Console access denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            /** @description Console write rate exceeded */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             500: components["responses"]["InternalError"];
         };
     };

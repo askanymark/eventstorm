@@ -2,13 +2,29 @@ openapi: 3.1.0
 info:
   title: EventStorm Fleet API
   version: 0.1.0
+  description: |
+    Local access uses loopback. The Civo console serves these business operations
+    under /api on its HTTPS origin. Public requests require the console session
+    established by OIDC sign-in. Browser writes must come from that same origin.
 servers:
   - url: http://127.0.0.1:18080
+  - url: https://{consoleHost}/api
+    variables:
+      consoleHost:
+        default: console.example.com
 paths:
   /console:
     get:
       operationId: getConsoleSnapshot
+      description: 'Civo console role required: demo, fleet operator, or simulation operator.'
+      security:
+        - {}
+        - ConsoleSession: []
       responses:
+        '401':
+          description: Console sign-in required
+        '403':
+          description: Console access denied
         '200':
           description: Registered fleet, recent deliveries and activity, and simulator registration suggestions
           content:
@@ -20,7 +36,15 @@ paths:
   /events:
     get:
       operationId: streamConsoleEvents
+      description: 'Civo console role required: demo, fleet operator, or simulation operator.'
+      security:
+        - {}
+        - ConsoleSession: []
       responses:
+        '401':
+          description: Console sign-in required
+        '403':
+          description: Console access denied
         '200':
           description: SSE positions batches, plus sync and invalidate signals that refresh the console snapshot.
           content:
@@ -32,6 +56,10 @@ paths:
   /vehicles:
     post:
       operationId: registerVehicle
+      description: 'Civo console role required: simulation operator.'
+      security:
+        - {}
+        - ConsoleSession: []
       requestBody:
         required: true
         content:
@@ -39,6 +67,12 @@ paths:
             schema:
               $ref: '#/components/schemas/Vehicle'
       responses:
+        '401':
+          description: Console sign-in required
+        '403':
+          description: Console access denied
+        '429':
+          description: Console write rate exceeded
         '201':
           description: Vehicle registered
           content:
@@ -54,6 +88,10 @@ paths:
   /deliveries:
     post:
       operationId: createDelivery
+      description: 'Civo console role required: fleet operator or simulation operator.'
+      security:
+        - {}
+        - ConsoleSession: []
       requestBody:
         required: true
         content:
@@ -68,6 +106,12 @@ paths:
                 pickup:
                   $ref: '#/components/schemas/Position'
       responses:
+        '401':
+          description: Console sign-in required
+        '403':
+          description: Console access denied
+        '429':
+          description: Console write rate exceeded
         '201':
           description: Pending delivery created
           headers:
@@ -87,7 +131,15 @@ paths:
       - $ref: '#/components/parameters/DeliveryId'
     get:
       operationId: getDelivery
+      description: 'Civo console role required: demo, fleet operator, or simulation operator.'
+      security:
+        - {}
+        - ConsoleSession: []
       responses:
+        '401':
+          description: Console sign-in required
+        '403':
+          description: Console access denied
         '200':
           description: Authoritative delivery and latest assignment state
           content:
@@ -105,6 +157,10 @@ paths:
       - $ref: '#/components/parameters/DeliveryId'
     post:
       operationId: assignDelivery
+      description: 'Civo console role required: fleet operator or simulation operator.'
+      security:
+        - {}
+        - ConsoleSession: []
       requestBody:
         required: true
         content:
@@ -117,6 +173,12 @@ paths:
                 vehicle_id:
                   $ref: '#/components/schemas/VehicleId'
       responses:
+        '401':
+          description: Console sign-in required
+        '403':
+          description: Console access denied
+        '429':
+          description: Console write rate exceeded
         '201':
           description: Assignment and outbox command committed
           content:
@@ -164,6 +226,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 components:
+  securitySchemes:
+    ConsoleSession:
+      type: apiKey
+      in: cookie
+      name: __Host-eventstorm
   parameters:
     DeliveryId:
       name: deliveryId

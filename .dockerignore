@@ -11,3 +11,9 @@ bin
 **/dist
 **/test-results
 **/playwright-report
+
+**/.terraform
+**/*.tfstate*
+**/*.tfvars
+**/*.tfvars.json
+**/*.tfplan

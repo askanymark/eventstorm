@@ -52,6 +52,7 @@ spec:
         eventstorm.io/config-checksum: {{ $.Values.fleetAPI | toJson | sha256sum | quote }}
       {{- end }}
     spec:
+      {{- include "eventstorm.pullSecret" $ | nindent 6 }}
       serviceAccountName: {{ $app.name }}
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 20
@@ -63,7 +64,7 @@ spec:
       {{- end }}
       containers:
         - name: {{ $app.name }}
-          image: eventstorm-{{ $app.name }}:{{ $.Values.appImageTag }}
+          image: {{ include "eventstorm.image" (dict "root" $ "name" $app.name) }}
           imagePullPolicy: {{ $.Values.appImagePullPolicy }}
           ports:
             - name: http
@@ -83,6 +84,18 @@ spec:
                   key: DATABASE_URL
             {{- end }}
             {{- if eq $app.name "fleet-api" }}
+            {{- with $.Values.consoleAccess }}
+            {{- if .enabled }}
+            - name: CONSOLE_PUBLIC_ORIGIN
+              value: {{ include "eventstorm.consoleOrigin" $ | quote }}
+            - name: CONSOLE_DEMO_GROUP
+              value: {{ .demoGroup | quote }}
+            - name: CONSOLE_OPERATOR_GROUP
+              value: {{ .operatorGroup | quote }}
+            - name: CONSOLE_SIMULATION_GROUP
+              value: {{ .simulationGroup | quote }}
+            {{- end }}
+            {{- end }}
             - name: COMMAND_TTL
               valueFrom:
                 configMapKeyRef:

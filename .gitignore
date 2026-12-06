@@ -7,3 +7,9 @@
 /apps/fleet-web/dist/
 /apps/fleet-web/test-results/
 /apps/fleet-web/playwright-report/
+
+/deploy/terraform/**/.terraform/
+*.tfstate*
+*.tfvars
+*.tfvars.json
+*.tfplan

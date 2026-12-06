@@ -82,3 +82,5 @@ After changing PostgreSQL migrations or named SQL queries, run `make generate` a
 4. **Civo and GitOps** — Terraform, Argo CD, container image publishing, and authenticated frontend ingress with TLS.
 5. **Scaling and resilience** — consumer lag autoscaling, browser reconnect and SSE load testing, and measured failure experiments.
 6. **Advanced simulation and operations** — optional scenario controls, route playback, and fleet optimisation.
+
+See [the Civo development runbook](docs/runbooks/civo-dev.md) for cloud provisioning, release promotion and console access.

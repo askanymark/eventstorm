@@ -1,0 +1,66 @@
+{{- if and .Values.consoleAccess.enabled (not .Values.networkPolicies.enabled) }}
+{{- fail "consoleAccess requires network policies" }}
+{{- end }}
+{{- if .Values.consoleIngress.enabled }}
+{{- if not .Values.consoleAccess.enabled }}
+{{- fail "consoleIngress requires consoleAccess" }}
+{{- end }}
+{{- $host := required "consoleAccess.host is required" .Values.consoleAccess.host }}
+{{- with .Values.consoleIngress }}
+{{- if .issueCertificate }}
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: {{ .issuerName }}
+  namespace: eventstorm-fleet
+spec:
+  acme:
+    email: {{ required "consoleIngress.acmeEmail is required" .acmeEmail | quote }}
+    server: {{ .acmeServer | quote }}
+    privateKeySecretRef:
+      name: {{ .issuerName }}-account
+    solvers:
+      - http01:
+          ingress:
+            ingressClassName: traefik
+            serviceType: ClusterIP
+            podTemplate:
+              metadata:
+                labels:
+                  eventstorm.io/acme-solver: "true"
+              spec:
+                securityContext:
+                  runAsNonRoot: true
+                  seccompProfile:
+                    type: RuntimeDefault
+---
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: fleet-console
+  namespace: eventstorm-fleet
+  annotations:
+    {{- if .issueCertificate }}
+    cert-manager.io/issuer: {{ .issuerName }}
+    {{- end }}
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [{{ $host | quote }}]
+      secretName: {{ .tlsSecretName }}
+  rules:
+    - host: {{ $host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: fleet-web
+                port:
+                  name: http
+{{- end }}
+{{- end }}
