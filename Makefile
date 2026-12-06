@@ -21,7 +21,7 @@ build:
 tools:
 	go install github.com/sqlc-dev/sqlc/cmd/sqlc@$(SQLC_VERSION)
 	go install -tags postgres github.com/golang-migrate/migrate/v4/cmd/migrate@$(MIGRATE_VERSION)
-	go install sigs.k8s.io/kind@v0.33.0
+	# go install sigs.k8s.io/kind@v0.33.0
 	# get helm: https://helm.sh/docs/intro/install
 
 generate:
